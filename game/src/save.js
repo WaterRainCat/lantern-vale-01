@@ -1,0 +1,23 @@
+// Progress lives in localStorage: chapter, coins, shards, lit shrines and where
+// you left off, so Continue picks the journey up where you stopped.
+import { SAVE_KEY } from './config.js';
+
+export function saveGame(state) {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      chapter: state.chapter, coins: state.coins, shards: state.shards,
+      fireflies: state.fireflies, gears: state.gears, shrinesLit: state.shrinesLit,
+      discovered: state.discovered, x: Math.round(state.player.x), y: Math.round(state.player.y),
+      playSeconds: Math.round(state.playSeconds),
+    }));
+  } catch { /* storage unavailable: the journey simply is not kept */ }
+}
+export function loadGame() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+export function clearSave() {
+  try { localStorage.removeItem(SAVE_KEY); } catch { /* nothing to clear */ }
+}

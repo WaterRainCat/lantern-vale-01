@@ -1,0 +1,62 @@
+// All sound is synthesised with WebAudio: a soft valley pad, chimes for pickups,
+// a fanfare for finished chapters and a puttering engine while you drive.
+let ctx = null, master = null, engine = null, engineGain = null, muted = false;
+
+export function ensureAudio() {
+  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  ctx = new AC();
+  master = ctx.createGain();
+  master.gain.value = muted ? 0 : 0.5;
+  master.connect(ctx.destination);
+  startPad();
+  engine = ctx.createOscillator();
+  engine.type = 'sawtooth';
+  engine.frequency.value = 55;
+  engineGain = ctx.createGain();
+  engineGain.gain.value = 0;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass'; filter.frequency.value = 320;
+  engine.connect(filter); filter.connect(engineGain); engineGain.connect(master);
+  engine.start();
+}
+function tone(freq, when, length, type = 'sine', volume = 0.16) {
+  if (!ctx) return;
+  const osc = ctx.createOscillator(), gain = ctx.createGain();
+  osc.type = type; osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0, ctx.currentTime + when);
+  gain.gain.linearRampToValueAtTime(volume, ctx.currentTime + when + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + when + length);
+  osc.connect(gain); gain.connect(master);
+  osc.start(ctx.currentTime + when); osc.stop(ctx.currentTime + when + length + 0.05);
+}
+function startPad() {
+  const chords = [[262, 330, 392], [220, 262, 330], [175, 220, 262], [196, 247, 294]];
+  let step = 0;
+  const play = () => {
+    if (!ctx) return;
+    for (const f of chords[step % chords.length]) tone(f, 0, 4.6, 'triangle', 0.028);
+    tone(chords[step % chords.length][0] * 2, 1.2, 2.4, 'sine', 0.018);
+    step += 1;
+    setTimeout(play, 4200);
+  };
+  play();
+}
+export function playPickup() { tone(880, 0, 0.25); tone(1318, 0.07, 0.35); }
+export function playCoin() { tone(988, 0, 0.14, 'square', 0.05); tone(1318, 0.06, 0.3, 'square', 0.05); }
+export function playFanfare() { [523, 659, 784, 1046].forEach((f, i) => tone(f, i * 0.13, 0.7, 'triangle', 0.16)); }
+export function playFlare() { tone(1568, 0, 0.4, 'sine', 0.12); tone(2093, 0.05, 0.5, 'sine', 0.08); }
+export function playHurt() { tone(196, 0, 0.3, 'sawtooth', 0.1); }
+export function playTalk() { tone(659, 0, 0.12, 'triangle', 0.08); tone(784, 0.08, 0.16, 'triangle', 0.08); }
+export function setEngine(speedRatio, riding) {
+  if (!ctx || !engine) return;
+  engine.frequency.value = 52 + Math.abs(speedRatio) * 95;
+  engineGain.gain.value = riding ? 0.035 + Math.abs(speedRatio) * 0.05 : 0;
+}
+export function toggleMute() {
+  muted = !muted;
+  if (master) master.gain.value = muted ? 0 : 0.5;
+  return muted;
+}
+export function isMuted() { return muted; }
