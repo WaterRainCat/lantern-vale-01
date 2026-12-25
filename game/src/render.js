@@ -6,6 +6,7 @@ import { LAKE, BRIDGE, PONDS, ROAD_NODES, ROAD_EDGES, LANDMARKS, pointOnRoad,
   inLake, inPond, nearestRoadDistance } from './world.js';
 import { FISHING_SPOTS, CAMPFIRES, spotById } from './fishing.js';
 import { BALLOON_DOCK, SKY_RINGS, nearestSkyRing } from './balloon.js';
+import { TREASURES, RACE_START, RACE_CHECKPOINTS } from './adventure.js';
 import { clamp, lerp } from './random.js';
 
 let terrain = null;
@@ -1235,6 +1236,22 @@ function drawBalloon(g, state, time, darkness) {
     g.fillStyle = 'rgba(244,143,177,0.65)';
     g.beginPath(); g.arc(x - 9, hy + 4, 3.4, 0, 7); g.fill();
     g.beginPath(); g.arc(x + 10, hy + 4, 3.4, 0, 7); g.fill();
+    // Miso peeks over the basket rim beside the keeper, ears up at the view.
+    const mx = x + 27, my = basketY - 34 + Math.sin(time * 2.8) * 1.6;
+    g.fillStyle = '#f2a24b';
+    for (const s of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(mx + s * 8, my - 6); g.lineTo(mx + s * 10, my - 18);
+      g.lineTo(mx + s * 1, my - 10); g.closePath(); g.fill();
+    }
+    g.beginPath(); g.arc(mx, my, 11, 0, 7); g.fill();
+    g.fillStyle = '#fff1dc';
+    g.beginPath(); g.ellipse(mx, my + 4.5, 6.5, 5, 0, 0, 7); g.fill();
+    g.fillStyle = '#22303f';
+    g.beginPath(); g.arc(mx - 4, my - 1.5, 1.8, 0, 7); g.fill();
+    g.beginPath(); g.arc(mx + 4, my - 1.5, 1.8, 0, 7); g.fill();
+    g.fillStyle = '#ef7aa0';
+    g.beginPath(); g.ellipse(mx, my + 2.5, 2, 1.5, 0, 0, 7); g.fill();
   }
   // Wicker basket with a lantern hanging off each side.
   g.fillStyle = '#a9744f';
@@ -1313,6 +1330,287 @@ function drawSkyRings(g, state, time, view) {
   }
 }
 
+/**
+ * Miso, the companion cat: a ginger tabby with a red collar and bell who
+ * bounds after the keeper, sits when she catches up, and pops an excited
+ * bubble over her head when her nose finds something hidden.
+ */
+function drawMiso(g, state, time) {
+  const miso = state.miso;
+  const { x, y, facing } = miso;
+  const run = miso.moving;
+  const bob = run ? Math.abs(Math.sin(time * 13)) * 5 : Math.sin(time * 2.4) * 1.4;
+  shadow(g, x, y + 4, 24, 8);
+  // Tail, held high with a cream tip, swishing faster when she runs.
+  g.strokeStyle = '#e8913a'; g.lineWidth = 7; g.lineCap = 'round';
+  const swish = Math.sin(time * (run ? 9 : 3.4)) * (run ? 7 : 5);
+  g.beginPath();
+  g.moveTo(x - facing * 24, y - 18 - bob);
+  g.quadraticCurveTo(x - facing * 42, y - 26 - bob + swish,
+    x - facing * 40, y - 48 - bob + swish * 1.3);
+  g.stroke();
+  g.fillStyle = '#fff6e3';
+  g.beginPath(); g.arc(x - facing * 40, y - 48 - bob + swish * 1.3, 5, 0, 7); g.fill();
+  // Legs: a gallop swing on the move, neat paws when sitting.
+  g.strokeStyle = '#d97e2b'; g.lineWidth = 6.5;
+  const swing = run ? Math.sin(time * 13) * 11 : 0;
+  for (const [lx, phase] of [[-16, 1], [-7, -1], [12, -1], [20, 1]]) {
+    g.beginPath();
+    g.moveTo(x + lx * facing, y - 14 - bob);
+    g.lineTo(x + lx * facing + swing * phase * facing, y - 1);
+    g.stroke();
+  }
+  // Body with tabby stripes and a cream belly.
+  g.fillStyle = '#f2a24b';
+  g.beginPath(); g.ellipse(x, y - 24 - bob, 27, 17, 0, 0, 7); g.fill();
+  g.fillStyle = '#fff1dc';
+  g.beginPath(); g.ellipse(x + facing * 4, y - 16 - bob, 18, 9, 0, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(180,100,30,0.75)'; g.lineWidth = 3.4;
+  for (const dx of [-14, -4, 6]) {
+    g.beginPath();
+    g.moveTo(x + dx * facing, y - 39 - bob);
+    g.quadraticCurveTo(x + (dx + 3) * facing, y - 30 - bob, x + dx * facing, y - 22 - bob);
+    g.stroke();
+  }
+  // Head: ears, stripes, whiskers and a very pleased face.
+  const hx = x + facing * 26, hy = y - 42 - bob;
+  g.fillStyle = '#f2a24b';
+  for (const s of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(hx + s * 11, hy - 8); g.lineTo(hx + s * 14, hy - 24);
+    g.lineTo(hx + s * 2, hy - 14); g.closePath(); g.fill();
+    g.fillStyle = '#ef7aa0';
+    g.beginPath();
+    g.moveTo(hx + s * 9, hy - 11); g.lineTo(hx + s * 11, hy - 19);
+    g.lineTo(hx + s * 4, hy - 13); g.closePath(); g.fill();
+    g.fillStyle = '#f2a24b';
+  }
+  g.beginPath(); g.arc(hx, hy, 15, 0, 7); g.fill();
+  g.fillStyle = '#fff1dc';
+  g.beginPath(); g.ellipse(hx + facing * 3, hy + 6, 9, 7, 0, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(180,100,30,0.8)'; g.lineWidth = 2.6;
+  for (const dx of [-6, 0, 6]) {
+    g.beginPath(); g.moveTo(hx + dx, hy - 14); g.lineTo(hx + dx, hy - 8); g.stroke();
+  }
+  const happy = miso.bubble.includes('♥');
+  g.strokeStyle = '#22303f'; g.lineWidth = 2.2; g.lineCap = 'round';
+  for (const s of [-1, 1]) {
+    if (happy) { // closed, contented eyes while being petted
+      g.beginPath(); g.arc(hx + facing * 3 + s * 6, hy - 1, 3.4, Math.PI * 1.1, Math.PI * 1.9); g.stroke();
+    } else {
+      g.fillStyle = '#22303f';
+      g.beginPath(); g.arc(hx + facing * 3 + s * 6, hy - 2, 2.3, 0, 7); g.fill();
+    }
+  }
+  g.fillStyle = '#ef7aa0';
+  g.beginPath(); g.ellipse(hx + facing * 4, hy + 3, 2.6, 1.9, 0, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(34,48,63,0.55)'; g.lineWidth = 1.5;
+  for (const s of [-1, 1]) {
+    for (const dy of [-1, 3]) {
+      g.beginPath();
+      g.moveTo(hx + facing * 8, hy + 3 + dy * 0.4);
+      g.lineTo(hx + facing * 8 + s * 13, hy + 1 + dy);
+      g.stroke();
+    }
+  }
+  // Red collar with a gold bell, so she reads as somebody's cat.
+  g.strokeStyle = '#e63946'; g.lineWidth = 5;
+  g.beginPath(); g.arc(hx - facing * 6, hy + 12, 10, 0.25, Math.PI - 0.4); g.stroke();
+  g.fillStyle = '#ffd166';
+  g.beginPath(); g.arc(hx - facing * 2, hy + 21, 4.2, 0, 7); g.fill();
+  // Name plate, and the sense bubble when she smells something.
+  g.font = `bold 13.5px ${FONT}`; g.textAlign = 'center';
+  const label = '🐱 Miso';
+  const w = g.measureText(label).width + 15;
+  g.fillStyle = 'rgba(24,34,48,0.72)';
+  g.beginPath(); g.roundRect(x - w / 2, y - 92 - bob, w, 21, 10.5); g.fill();
+  g.fillStyle = '#fff6e3'; g.fillText(label, x, y - 77.5 - bob);
+  if (miso.bubble) {
+    const bounce = Math.abs(Math.sin(time * 6)) * 4;
+    g.font = `bold 19px ${FONT}`;
+    const bw = g.measureText(miso.bubble).width + 26;
+    const bx = hx + facing * 8, by = hy - 58 - bounce;
+    g.fillStyle = 'rgba(255,246,227,0.96)';
+    g.strokeStyle = '#e8913a'; g.lineWidth = 2.6;
+    g.beginPath(); g.roundRect(bx - bw / 2, by - 24, bw, 34, 16); g.fill(); g.stroke();
+    g.beginPath();
+    g.moveTo(bx - 6, by + 8); g.lineTo(bx + 2, by + 22); g.lineTo(bx + 10, by + 8);
+    g.closePath(); g.fill();
+    g.fillStyle = '#c0392b';
+    g.fillText(miso.bubble, bx, by);
+  }
+  // Hearts from a good petting, drifting up.
+  for (const h of miso.hearts) {
+    g.globalAlpha = clamp(h.life, 0, 1);
+    g.font = '17px serif'; g.textAlign = 'center';
+    g.fillText('💗', h.x, h.y);
+  }
+  g.globalAlpha = 1;
+}
+
+/** A buried cache: a quiet mound, a gold ? once Miso has the scent, an open chest once dug. */
+function drawTreasure(g, treasure, state, time) {
+  const { x, y } = treasure;
+  const dug = state.treasuresDug.includes(treasure.id);
+  const clued = state.treasureClues.includes(treasure.id);
+  shadow(g, x, y + 8, 34, 11);
+  if (dug) {
+    g.fillStyle = '#6b4a2f';
+    g.beginPath(); g.ellipse(x, y + 4, 34, 14, 0, 0, 7); g.fill();
+    g.fillStyle = '#4a3220';
+    g.beginPath(); g.ellipse(x, y + 2, 24, 10, 0, 0, 7); g.fill();
+    // The empty chest, lid thrown back, a few coins left shining.
+    g.fillStyle = '#8a5a33'; g.fillRect(x - 21, y - 16, 42, 20);
+    g.fillStyle = '#a9744f';
+    g.save(); g.translate(x - 21, y - 16); g.rotate(-0.85); g.fillRect(0, -13, 42, 13); g.restore();
+    g.fillStyle = '#ffd166';
+    for (const dx of [-12, -3, 7, 14]) {
+      g.beginPath(); g.arc(x + dx, y - 15 + (dx % 3), 3.6, 0, 7); g.fill();
+    }
+    g.strokeStyle = '#5d3d22'; g.lineWidth = 3;
+    g.strokeRect(x - 21, y - 16, 42, 20);
+    return;
+  }
+  g.fillStyle = '#9a7448';
+  g.beginPath(); g.ellipse(x, y + 2, 36, 16, 0, 0, 7); g.fill();
+  g.fillStyle = '#b08a58';
+  g.beginPath(); g.ellipse(x, y - 4, 27, 13, 0, 0, 7); g.fill();
+  g.fillStyle = 'rgba(90,60,35,0.5)';
+  for (const [dx, dy] of [[-16, 0], [4, -8], [16, 2], [-4, 5]]) {
+    g.beginPath(); g.arc(x + dx, y + dy, 3.2, 0, 7); g.fill();
+  }
+  // A small red X marks the spot for anyone who looks closely.
+  g.strokeStyle = 'rgba(192,57,43,0.85)'; g.lineWidth = 3.4; g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(x - 8, y - 12); g.lineTo(x + 8, y + 2);
+  g.moveTo(x + 8, y - 12); g.lineTo(x - 8, y + 2);
+  g.stroke();
+  if (clued) {
+    const bob = Math.sin(time * 3.4 + x * 0.01) * 5;
+    const glow = g.createRadialGradient(x, y - 44 + bob, 3, x, y - 44 + bob, 40);
+    glow.addColorStop(0, 'rgba(255,207,92,0.75)'); glow.addColorStop(1, 'rgba(255,207,92,0)');
+    g.fillStyle = glow; g.beginPath(); g.arc(x, y - 44 + bob, 40, 0, 7); g.fill();
+    g.font = `bold 34px ${FONT}`; g.textAlign = 'center';
+    g.strokeStyle = 'rgba(34,48,63,0.9)'; g.lineWidth = 6;
+    g.strokeText('?', x, y - 32 + bob);
+    g.fillStyle = '#ffcf5c'; g.fillText('?', x, y - 32 + bob);
+    for (let i = 0; i < 4; i += 1) {
+      const a = time * 2.2 + i * 1.7;
+      g.fillStyle = 'rgba(255,243,196,0.95)';
+      g.beginPath();
+      g.arc(x + Math.cos(a) * 30, y - 14 + Math.sin(a) * 9, 2.6, 0, 7); g.fill();
+    }
+  }
+}
+
+/** The time-trial start: chequered flags, bunting and a painted sign. */
+function drawRaceFlags(g, state, time) {
+  const { x, y } = RACE_START;
+  shadow(g, x, y + 10, 96, 20);
+  for (const s of [-1, 1]) {
+    const px = x + s * 88;
+    g.strokeStyle = '#4a3a2a'; g.lineWidth = 7; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(px, y + 8); g.lineTo(px, y - 152); g.stroke();
+    // Chequered flag, rippling.
+    for (let row = 0; row < 3; row += 1) {
+      for (let col = 0; col < 4; col += 1) {
+        const wave = Math.sin(time * 6 + col * 0.9 + s) * 3 * (col / 3);
+        g.fillStyle = (row + col) % 2 ? '#22303f' : '#fff6e3';
+        g.fillRect(px + (s > 0 ? col * 13 : -(col + 1) * 13),
+          y - 152 + row * 13 + wave, 13, 13);
+      }
+    }
+    const glow = g.createRadialGradient(px, y - 96, 2, px, y - 96, 42);
+    glow.addColorStop(0, 'rgba(255,196,92,0.5)'); glow.addColorStop(1, 'rgba(255,196,92,0)');
+    g.fillStyle = glow; g.beginPath(); g.arc(px, y - 96, 42, 0, 7); g.fill();
+    g.fillStyle = '#ffb347';
+    g.beginPath(); g.ellipse(px, y - 96 + Math.sin(time * 2.6 + s) * 2, 9, 11.5, 0, 0, 7); g.fill();
+  }
+  // Bunting strung between the poles.
+  g.strokeStyle = 'rgba(60,44,30,0.85)'; g.lineWidth = 2.6;
+  g.beginPath();
+  g.moveTo(x - 88, y - 148);
+  g.quadraticCurveTo(x, y - 104, x + 88, y - 148);
+  g.stroke();
+  for (let i = 1; i < 10; i += 1) {
+    const t = i / 10, u = 1 - t;
+    const bx = u * u * (x - 88) + 2 * u * t * x + t * t * (x + 88);
+    const by = u * u * (y - 148) + 2 * u * t * (y - 104) + t * t * (y - 148);
+    g.fillStyle = LANTERN_COLOURS[i % LANTERN_COLOURS.length];
+    g.beginPath();
+    g.moveTo(bx - 10, by); g.lineTo(bx + 10, by);
+    g.lineTo(bx, by + 19 + Math.sin(time * 5 + i) * 2.4);
+    g.closePath(); g.fill();
+  }
+  // The painted sign every racer reads before pressing E.
+  g.font = `bold 19px ${FONT}`; g.textAlign = 'center';
+  const sign = state.race ? '🏁 TIME TRIAL — GO!' : '🏁 Cart Time Trial · E';
+  const w = g.measureText(sign).width + 34;
+  g.fillStyle = 'rgba(24,34,48,0.88)';
+  g.strokeStyle = COLOURS.panelEdge; g.lineWidth = 2.4;
+  g.beginPath(); g.roundRect(x - w / 2, y - 108, w, 38, 12); g.fill(); g.stroke();
+  g.fillStyle = '#ffcf5c'; g.fillText(sign, x, y - 83);
+  // Chequered start line painted on the road.
+  for (let i = 0; i < 8; i += 1) {
+    for (let j = 0; j < 2; j += 1) {
+      g.fillStyle = (i + j) % 2 ? 'rgba(34,48,63,0.8)' : 'rgba(255,246,227,0.85)';
+      g.fillRect(x - 80 + i * 20, y - 6 + j * 14, 20, 14);
+    }
+  }
+}
+
+/** Checkpoint pillars of light: gold for next, teal ahead, green once passed. */
+function drawRaceCheckpoints(g, state, time, view) {
+  const race = state.race;
+  RACE_CHECKPOINTS.forEach((cp, i) => {
+    if (cp.x < view.left || cp.x > view.right || cp.y < view.top || cp.y > view.bottom) return;
+    const isNext = race && race.next === i;
+    const passed = race && i < race.next;
+    const colour = isNext ? '255,207,92' : passed ? '90,220,150' : '80,200,210';
+    const height = isNext ? 340 : 210;
+    const alpha = race ? (isNext ? 0.5 : passed ? 0.16 : 0.26) : 0.13;
+    const grad = g.createLinearGradient(0, cp.y - height, 0, cp.y + 16);
+    grad.addColorStop(0, `rgba(${colour},0)`);
+    grad.addColorStop(1, `rgba(${colour},${alpha})`);
+    g.fillStyle = grad;
+    g.beginPath();
+    g.moveTo(cp.x - 30, cp.y + 16); g.lineTo(cp.x - 15, cp.y - height);
+    g.lineTo(cp.x + 15, cp.y - height); g.lineTo(cp.x + 30, cp.y + 16);
+    g.closePath(); g.fill();
+    const pulse = 1 + Math.sin(time * 3.6 + i) * 0.07;
+    g.strokeStyle = `rgba(${colour},${race ? 0.95 : 0.55})`;
+    g.lineWidth = isNext ? 6 : 4;
+    g.beginPath(); g.ellipse(cp.x, cp.y + 8, 62 * pulse, 24 * pulse, 0, 0, 7); g.stroke();
+    g.beginPath(); g.ellipse(cp.x, cp.y + 8, 38 * pulse, 15 * pulse, 0, 0, 7); g.stroke();
+    // Numbered badge at the pillar's crown.
+    const by = cp.y - height - 8 + Math.sin(time * 2.6 + i * 1.3) * 4;
+    g.fillStyle = passed ? '#2e9e63' : isNext ? '#ffbe2e' : 'rgba(24,34,48,0.85)';
+    g.strokeStyle = '#fff6e3'; g.lineWidth = 2.6;
+    g.beginPath(); g.arc(cp.x, by, isNext ? 21 : 16, 0, 7); g.fill(); g.stroke();
+    g.font = `bold ${isNext ? 21 : 16}px ${FONT}`; g.textAlign = 'center';
+    g.fillStyle = isNext ? '#22303f' : '#fff6e3';
+    g.fillText(passed ? '✓' : String(i + 1), cp.x, by + (isNext ? 7.5 : 5.5));
+    if (isNext) {
+      g.font = `bold 19px ${FONT}`;
+      g.strokeStyle = 'rgba(34,48,63,0.9)'; g.lineWidth = 5;
+      g.strokeText(`🏁 ${cp.name}`, cp.x, by - 34);
+      g.fillStyle = '#fff6e3'; g.fillText(`🏁 ${cp.name}`, cp.x, by - 34);
+    }
+  });
+  // While racing home, the finish flags get their own golden pillar.
+  if (race && race.next >= RACE_CHECKPOINTS.length) {
+    const { x, y } = RACE_START;
+    const grad = g.createLinearGradient(0, y - 380, 0, y + 16);
+    grad.addColorStop(0, 'rgba(255,207,92,0)');
+    grad.addColorStop(1, 'rgba(255,207,92,0.55)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.moveTo(x - 34, y + 16); g.lineTo(x - 17, y - 380);
+    g.lineTo(x + 17, y - 380); g.lineTo(x + 34, y + 16);
+    g.closePath(); g.fill();
+  }
+}
+
 /** The whole world view for one frame. */
 export function drawWorld(g, view, state, scenery, time) {
   const { camX, camY, zoom, width, height } = view;
@@ -1328,6 +1626,7 @@ export function drawWorld(g, view, state, scenery, time) {
   if (BALLOON_DOCK.x > left && BALLOON_DOCK.x < right &&
       BALLOON_DOCK.y > top && BALLOON_DOCK.y < bottom) drawBalloonDock(g, time);
   drawRoute(g, state.route, time);
+  drawRaceCheckpoints(g, state, time, { left, right, top, bottom });
   // Pickups bobbing over the ground.
   for (const item of state.pickups) {
     if (item.taken || item.x < left || item.x > right || item.y < top || item.y > bottom) continue;
@@ -1394,6 +1693,14 @@ export function drawWorld(g, view, state, scenery, time) {
     drawables.push({ y: Math.max(y1, y2) + 30,
       draw: () => drawLanternString(g, x1, y1, x2, y2, time, darkness) });
   }
+  for (const t of TREASURES) {
+    if (t.x < left || t.x > right || t.y < top || t.y > bottom) continue;
+    drawables.push({ y: t.y, draw: () => drawTreasure(g, t, state, time) });
+  }
+  if (RACE_START.x > left && RACE_START.x < right &&
+      RACE_START.y > top && RACE_START.y < bottom) {
+    drawables.push({ y: RACE_START.y + 44, draw: () => drawRaceFlags(g, state, time) });
+  }
   const p = state.player;
   if (state.riding) {
     drawables.push({ y: p.y, draw: () => {
@@ -1401,10 +1708,12 @@ export function drawWorld(g, view, state, scenery, time) {
       drawCharacter(g, p.x - Math.cos(state.riding.angle) * 6, p.y - 16, {
         colour: '#2ec4b6', facing: Math.cos(state.riding.angle) >= 0 ? 1 : -1,
         moving: false, time, isPlayer: true });
+      drawMiso(g, state, time);
     } });
   } else if (!state.flying) {
     drawables.push({ y: p.y, draw: () => drawCharacter(g, p.x, p.y, {
       colour: '#2ec4b6', facing: p.facing, moving: p.moving, time, isPlayer: true }) });
+    drawables.push({ y: state.miso.y, draw: () => drawMiso(g, state, time) });
   }
   drawables.sort((a, b) => a.y - b.y);
   for (const d of drawables) d.draw();

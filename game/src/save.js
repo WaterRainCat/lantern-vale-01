@@ -16,6 +16,9 @@ export function saveGame(state) {
       skyRings: state.skyRings, flights: state.flights, flying: Boolean(state.flying),
       balloonX: Math.round(state.balloon.x), balloonY: Math.round(state.balloon.y),
       hasCast: state.hasCast, seenMap: state.seenMap, guideRewarded: state.guideRewarded,
+      treasuresDug: state.treasuresDug, treasureClues: state.treasureClues,
+      raceBest: state.raceBest, racesFinished: state.racesFinished,
+      misoPets: state.misoPets,
     }));
   } catch { /* storage unavailable: the journey simply is not kept */ }
 }

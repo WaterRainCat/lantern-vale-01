@@ -13,11 +13,15 @@ import { buildTerrain, drawWorld, darknessAt, landmarkNameAt } from './render.js
 import { FISHING_SPOTS, CAMPFIRES, ACHIEVEMENTS, rollFish, speciesById, speciesKnown, BITE_WINDOW } from './fishing.js';
 import { drawQuestTracker, drawCompass, drawMinimap, drawBigMap, drawStatusBars,
   drawControlsHint, drawPrompt, drawDialogue, drawBanner, drawTitle, drawHelp, drawGuideCard,
-  drawPause, drawVictory, drawJournal, drawCatchCard, drawFishingMeter, hitButton } from './hud.js';
+  drawPause, drawVictory, drawJournal, drawCatchCard, drawFishingMeter, drawRaceHud,
+  hitButton } from './hud.js';
 import { installInput, keys, moveAxis, wasPressed, endFrame, mouse } from './input.js';
 import { ensureAudio, playPickup, playCoin, playFanfare, playFlare, playHurt,
-  playTalk, playSplash, playBite, playCatch, playCook,
+  playTalk, playSplash, playBite, playCatch, playCook, playMeow, playDig, playCheckpoint,
   setEngine, toggleMute, isMuted } from './audio.js';
+import { TREASURES, RACE_START, RACE_CHECKPOINTS, RACE_TIMEOUT, CHECKPOINT_RADIUS,
+  RACE_START_RADIUS, CLUE_RADIUS, SENSE_RADIUS, SHARD_SENSE_RADIUS,
+  makeMiso, nearestUndugTreasure, raceTarget, formatRaceTime, raceReward } from './adventure.js';
 import { saveGame, loadGame, clearSave } from './save.js';
 import { stageShot } from './shots.js';
 import { clamp, distance } from './random.js';
@@ -58,6 +62,8 @@ function freshState() {
     fishBag: [], fishCodex: {}, fishTotal: 0, mealsCooked: 0, mealBuff: 0,
     wispsScattered: 0, achievements: [], fishing: null, catchCard: null,
     balloon: makeBalloon(), flying: false, skyRings: [], flights: 0,
+    miso: makeMiso(), misoPets: 0, treasuresDug: [], treasureClues: [],
+    race: null, raceBest: null, racesFinished: 0,
     hasCast: false, seenMap: false, guideRewarded: false, guideTimer: 0,
     playSeconds: 0, saveTimer: 0, prompt: '', nearPlace: 'village',
   };
@@ -271,6 +277,194 @@ function cookMeal(fire) {
   persist();
 }
 
+// ---- Miso, buried treasure and the cart time trial --------------------------
+function petMiso() {
+  const miso = state.miso;
+  if (miso.petCooldown > 0) return;
+  miso.petCooldown = 0.9;
+  state.misoPets += 1;
+  miso.bubble = '喵~ ♥';
+  miso.bubbleTimer = 1.6;
+  // A burst of little hearts that drift up and fade (drawn in render.js).
+  for (let i = 0; i < 7; i += 1) {
+    miso.hearts.push({
+      x: miso.x + (Math.random() - 0.5) * 44, y: miso.y - 44 - Math.random() * 18,
+      vx: (Math.random() - 0.5) * 26, life: 1.1 + Math.random() * 0.7,
+    });
+  }
+  playMeow();
+  floater(miso.x, miso.y - 96, '🐱 Miso purrs');
+  announce('You pet Miso. She purrs happily.');
+  checkAchievements();
+  persist();
+}
+
+function digTreasure(treasure) {
+  if (state.treasuresDug.includes(treasure.id)) return;
+  state.treasuresDug.push(treasure.id);
+  if (!state.treasureClues.includes(treasure.id)) state.treasureClues.push(treasure.id);
+  state.coins += treasure.coins;
+  let extra = '';
+  if (treasure.bonus === 'hearts') state.hearts = 5;
+  else if (treasure.bonus === 'meal') { state.mealBuff = 45; state.stamina = 1; }
+  else if (treasure.bonus === 'koi') state.fishBag.push('koi');
+  if (treasure.bonusText) extra = ` · ${treasure.bonusText}`;
+  playDig();
+  state.catchCard = {
+    icon: '💰', life: 3.8,
+    title: `${treasure.name} dug up!`,
+    sub: `+${treasure.coins} 🪙${extra} · treasure ${state.treasuresDug.length}/10`,
+  };
+  floater(treasure.x, treasure.y - 90, `💰 +${treasure.coins} 🪙`);
+  state.miso.bubble = '喵! ♥';
+  state.miso.bubbleTimer = 1.8;
+  announce(`You dig up the ${treasure.name}: ${treasure.coins} coins${extra}. ` +
+    `${state.treasuresDug.length} of 10 treasures found.`);
+  checkAchievements();
+  persist();
+}
+
+function startRace() {
+  if (state.race) return;
+  // Cart only: on foot, in the boat or in the balloon the flags just explain
+  // themselves — the trial never starts (and stepRace never advances it)
+  // without a cart under the keeper.
+  if (state.riding?.kind !== 'cart') {
+    banner('🏁', 'Lantern Cart Time Trial',
+      'Hop in a cart first (F), then press E at the flags');
+    announce('The time trial is for carts. Hop in a cart, then press E at the flags.');
+    return;
+  }
+  state.race = { next: 0, time: 0 };
+  state.fishing = null;
+  playCheckpoint();
+  banner('🏁', 'Lantern Cart Time Trial',
+    `8 checkpoints, then the flags · best ${formatRaceTime(state.raceBest)} · hopping out cancels`);
+  announce('The time trial starts. Drive through the eight checkpoint pillars, then back to the flags. Hopping out of the cart cancels the trial.');
+}
+function cancelRace(reason) {
+  if (!state.race) return;
+  state.race = null;
+  banner('🏁', 'Time trial called off', reason);
+  announce(`Time trial called off: ${reason}`);
+}
+function finishRace() {
+  const seconds = state.race.time;
+  const reward = raceReward(seconds);
+  const isBest = state.raceBest == null || seconds < state.raceBest;
+  if (isBest) state.raceBest = seconds;
+  state.racesFinished += 1;
+  state.coins += reward;
+  state.race = null;
+  playFanfare();
+  state.catchCard = {
+    icon: '🏁', life: 4.2,
+    title: `Time trial finished — ${formatRaceTime(seconds)}${isBest ? ' · new best!' : ''}`,
+    sub: `+${reward} 🪙 · best ${formatRaceTime(state.raceBest)} · ${state.racesFinished} finish${state.racesFinished === 1 ? '' : 'es'}`,
+  };
+  floater(RACE_START.x, RACE_START.y - 130, `🏁 ${formatRaceTime(seconds)} +${reward} 🪙`);
+  announce(`You finish the time trial in ${formatRaceTime(seconds)} and earn ${reward} coins.`);
+  checkAchievements();
+  persist();
+}
+function stepRace(dt) {
+  const race = state.race;
+  if (!race || shot) return;
+  // Leaving the cart ends the run (toggleRide cancels on the way out; this
+  // covers every other path), so checkpoints can only ever be claimed by
+  // driving through them — never on foot or from the balloon.
+  if (state.riding?.kind !== 'cart') {
+    cancelRace('You left the cart — the trial is called off');
+    return;
+  }
+  race.time += dt;
+  if (race.time > RACE_TIMEOUT) {
+    cancelRace('Out of time — the flags will wait for another run');
+    return;
+  }
+  const target = raceTarget(race);
+  const d = distance(state.player.x, state.player.y, target.x, target.y);
+  if (d > CHECKPOINT_RADIUS) return;
+  if (target.finish) { finishRace(); return; }
+  race.next += 1;
+  const last = race.next >= RACE_CHECKPOINTS.length;
+  playCheckpoint(last);
+  floater(target.x, target.y - 150,
+    last ? '🏁 Last checkpoint — home to the flags!' : `🏁 ${race.next}/8 · ${target.name}`);
+  announce(last
+    ? 'Last checkpoint. Race back to the finish flags in Lantern Village.'
+    : `Checkpoint ${race.next} of 8: ${target.name}.`);
+}
+
+/**
+ * Miso trots after the keeper with a springy follow, rides along in the cart
+ * and balloon, and her nose does the treasure hunting: a clue lands on the
+ * map from CLUE_RADIUS, an excited bubble pops up inside SENSE_RADIUS of a
+ * cache or a hidden star shard.
+ */
+function stepMiso(dt) {
+  const miso = state.miso, p = state.player;
+  miso.petCooldown = Math.max(0, miso.petCooldown - dt);
+  miso.bubbleTimer = Math.max(0, miso.bubbleTimer - dt);
+  if (miso.bubbleTimer <= 0) miso.bubble = '';
+  miso.hearts = miso.hearts.filter((h) => (h.life -= dt) > 0);
+  for (const h of miso.hearts) { h.x += h.vx * dt; h.y -= 44 * dt; }
+  if (shot) return;
+  if (state.riding || state.flying) {
+    // Riding shotgun: Miso sits beside the keeper and enjoys the view.
+    miso.x = p.x + 30; miso.y = p.y + 14;
+    miso.vx = 0; miso.vy = 0; miso.moving = false;
+    miso.facing = p.facing || 1;
+  } else {
+    const tx = p.x - p.facing * 62, ty = p.y + 26;
+    const d = distance(miso.x, miso.y, tx, ty);
+    if (d > 760) {
+      // Left far behind (a collapse, a long balloon hop): she finds her way.
+      miso.x = tx; miso.y = ty; miso.vx = 0; miso.vy = 0;
+    } else if (d > 14) {
+      // Spring toward the follow spot, faster the farther she falls behind,
+      // so she ambles at a walk and bounds along at a sprint.
+      const speed = clamp(120 + d * 1.9, 0, 560);
+      const ease = Math.min(1, dt * 5);
+      miso.vx += (((tx - miso.x) / d) * speed - miso.vx) * ease;
+      miso.vy += (((ty - miso.y) / d) * speed - miso.vy) * ease;
+      [miso.x, miso.y] = collideWorld(miso.x + miso.vx * dt, miso.y + miso.vy * dt,
+        12, scenery.props, 'foot');
+      if (Math.abs(miso.vx) > 18) miso.facing = miso.vx >= 0 ? 1 : -1;
+    } else {
+      miso.vx *= 0.8; miso.vy *= 0.8;
+    }
+    miso.moving = Math.hypot(miso.vx, miso.vy) > 46;
+  }
+  // The nose: clues first, then the excited bubble near something hidden.
+  // It stays quiet until the Elder's request is underway, so a brand-new
+  // keeper's first minute belongs to the quest, not a treasure clue.
+  miso.senseTimer -= dt;
+  const noseAwake = state.chapter >= 1;
+  const nearTreasure = noseAwake ? nearestUndugTreasure(state) : null;
+  if (nearTreasure && nearTreasure.d < CLUE_RADIUS &&
+      !state.treasureClues.includes(nearTreasure.treasure.id)) {
+    state.treasureClues.push(nearTreasure.treasure.id);
+    floater(p.x, p.y - 118, '🐱 Miso found a treasure clue — ? on the map (M)');
+    miso.bubble = '! 喵';
+    miso.bubbleTimer = 2.2;
+    playMeow();
+    announce('Miso smells buried treasure nearby. A ? clue is marked on your map.');
+    persist();
+  }
+  if (miso.senseTimer <= 0) {
+    miso.senseTimer = 0.4;
+    const shardNear = noseAwake && state.pickups.some((item) => item.kind === 'shard' && !item.taken &&
+      distance(p.x, p.y, item.x, item.y) < SHARD_SENSE_RADIUS);
+    if ((nearTreasure && nearTreasure.d < SENSE_RADIUS) || shardNear) {
+      if (!miso.bubble) {
+        miso.bubble = nearTreasure && nearTreasure.d < SENSE_RADIUS ? '! 喵' : '! 💎';
+        miso.bubbleTimer = 1.5;
+      }
+    }
+  }
+}
+
 function nearestInteract() {
   const p = state.player;
   let best = null;
@@ -298,6 +492,36 @@ function nearestInteract() {
         act: () => cookMeal(fire) };
     }
   }
+  for (const t of TREASURES) {
+    if (state.treasuresDug.includes(t.id)) continue;
+    const d = distance(p.x, p.y, t.x, t.y);
+    if (d < 96 && (!best || d < best.d)) {
+      best = { d, kind: 'treasure',
+        label: `E · Dig here — Miso smells treasure 💰 (${state.treasuresDug.length}/10)`,
+        act: () => digTreasure(t) };
+    }
+  }
+  {
+    const d = distance(p.x, p.y, RACE_START.x, RACE_START.y);
+    if (d < RACE_START_RADIUS && (!best || d < best.d)) {
+      best = state.race
+        ? { d, kind: 'race', label: 'E · Call off the time trial',
+            act: () => cancelRace('You called the trial off at the flags') }
+        : { d, kind: 'race',
+            // On foot the flags only explain: the trial starts from a cart.
+            label: '🏁 Cart time trial — hop in a cart (F), then E here',
+            act: () => startRace() };
+    }
+  }
+  // Petting Miso is the fallback E: she follows close, so her score carries
+  // a penalty — and a campfire, shrine, treasure mound or the race flags in
+  // range always win the key outright, however close she is sitting.
+  const misoD = distance(p.x, p.y, state.miso.x, state.miso.y);
+  const keyPriority = best &&
+    ['campfire', 'shrine', 'race', 'treasure'].includes(best.kind);
+  if (misoD < 104 && !keyPriority && (!best || misoD + 110 < best.d)) {
+    best = { d: misoD + 110, kind: 'miso', label: 'E · Pet Miso 🐱', act: () => petMiso() };
+  }
   return best;
 }
 
@@ -312,6 +536,8 @@ function toggleRide() {
     p.y = v.y + Math.sin(v.angle + Math.PI / 2) * 56;
     [p.x, p.y] = collideWorld(p.x, p.y, 16, scenery.props, 'foot');
     announce(`You get out of the ${v.name}.`);
+    // Hopping out mid-trial calls it off — the clock only runs in a cart.
+    if (state.race) cancelRace('You hopped out of the cart — trial called off');
     return;
   }
   let best = null;
@@ -539,6 +765,14 @@ function startJourney(continueSave) {
       flights: saved.flights ?? 0,
       hasCast: Boolean(saved.hasCast), seenMap: Boolean(saved.seenMap),
       guideRewarded: Boolean(saved.guideRewarded),
+      // Miso, treasure and the time trial default cleanly for older saves.
+      misoPets: saved.misoPets ?? 0,
+      treasuresDug: Array.isArray(saved.treasuresDug)
+        ? [...new Set(saved.treasuresDug.filter((id) => TREASURES.some((t) => t.id === id)))] : [],
+      treasureClues: Array.isArray(saved.treasureClues)
+        ? [...new Set(saved.treasureClues.filter((id) => TREASURES.some((t) => t.id === id)))] : [],
+      raceBest: Number.isFinite(saved.raceBest) ? saved.raceBest : null,
+      racesFinished: saved.racesFinished ?? 0,
     });
     state.balloon.x = clamp(saved.balloonX ?? BALLOON_DOCK.x, 90, WORLD.width - 90);
     state.balloon.y = clamp(saved.balloonY ?? BALLOON_DOCK.y, 90, WORLD.height - 90);
@@ -581,6 +815,8 @@ function startJourney(continueSave) {
     state.guideTimer = 180;
     banner('🏮', 'Lantern Village', 'Talk to Elder Maro by the great lantern');
   }
+  // Miso wakes beside the keeper wherever the journey resumes.
+  state.miso.x = state.player.x - 62; state.miso.y = state.player.y + 26;
   state.camX = state.player.x; state.camY = state.player.y;
   announce('Lantern Vale. Follow the gold route to your quest.');
 }
@@ -640,6 +876,7 @@ function update(dt, time) {
   if (wasPressed('escape')) {
     if (state.mapOpen) state.mapOpen = false;
     else if (state.journalOpen) state.journalOpen = false;
+    else if (state.race) cancelRace('You called the trial off');
     else state.screen = 'pause';
   }
   if (wasPressed('p')) state.screen = 'pause';
@@ -673,18 +910,36 @@ function update(dt, time) {
       (interact && interact.kind !== 'campfire' ? `\n${interact.label}` : '')
     : '';
   const nextRing = state.flying ? nearestSkyRing(state) : null;
+  // The time trial starts only from a cart at the flags; E there (or Esc
+  // anywhere, or hopping out) calls a running trial off.
+  const atRaceFlags = distance(state.player.x, state.player.y,
+    RACE_START.x, RACE_START.y) < RACE_START_RADIUS;
+  const racePrompt = state.race
+    ? (atRaceFlags ? 'E · Call off the time trial   ·   F · Get out (cancels)' : '')
+    : atRaceFlags && state.riding?.kind === 'cart'
+      ? `E · Start the 🏁 cart time trial (best ${formatRaceTime(state.raceBest)})   ·   F · Get out`
+      : atRaceFlags && state.riding
+        ? '🏁 The trial needs a cart   ·   F · Get out'
+        : '';
   state.prompt = state.flying
     ? `G · Land the balloon${nextRing
       ? `   ·   ⭕ ${nextRing.ring.name} ${Math.round(nextRing.d / 10)} m` : '   ·   ⭕ all 12 rings threaded!'}`
-    : state.riding ? 'F · Get out'
+    : state.riding ? (racePrompt || 'F · Get out')
     : state.fishing ? ''
     : nearBalloon ? 'G · Ride the festival balloon 🎈'
     : fishSpot ? fishPrompt
+    : interact?.kind === 'miso' &&
+        state.vehicles.some((v) => distance(state.player.x, state.player.y, v.x, v.y) < 104)
+      ? 'F · Ride   ·   E · Pet Miso 🐱'
     : interact ? interact.label
     : campfire ? (state.fishBag.length ? `C · Cook at the ${campfire.name}` : `🔥 ${campfire.name} — catch a fish first`)
     : state.vehicles.some((v) => distance(state.player.x, state.player.y, v.x, v.y) < 104)
       ? 'F · Ride' : '';
   if (interact && wasPressed('e')) interact.act();
+  else if (state.riding && atRaceFlags && wasPressed('e')) {
+    if (state.race) cancelRace('You called the trial off at the flags');
+    else startRace();
+  }
   if (wasPressed('q') && !state.riding && !state.dialogue) {
     if (state.fishing) reelIn();
     else if (fishSpot) startFishing(fishSpot);
@@ -711,7 +966,7 @@ function update(dt, time) {
   }
   // Screenshot scenes hold their staged moment however long the capture
   // takes: no driving off, no wandering into frame, no banner overwrites.
-  if (!shot) { stepPlayer(dt); stepBalloon(dt, time); stepGuide(dt); }
+  if (!shot) { stepPlayer(dt); stepBalloon(dt, time); stepGuide(dt); stepMiso(dt); stepRace(dt); }
   state.hurtCooldown = Math.max(0, state.hurtCooldown - dt);
   if (!shot) stepEntities(state, dt, darknessAt(state.dayPhase));
   for (const event of state.events.splice(0)) {
@@ -730,8 +985,10 @@ function update(dt, time) {
       state.balloon.vx = 0; state.balloon.vy = 0;
     }
     state.flying = false;
+    state.race = null;
     state.player.x = 700; state.player.y = 1600;
-    banner('🏮', 'You wake in Lantern Village', 'The lanterns kept you safe');
+    state.miso.x = 640; state.miso.y = 1646; state.miso.vx = 0; state.miso.vy = 0;
+    banner('🏮', 'You wake in Lantern Village', 'The lanterns kept you safe — Miso stayed by you');
   }
   if (!shot) {
     if (!state.flying) stepPickups();
@@ -788,6 +1045,7 @@ function drawHud(time) {
   drawStatusBars(g, state, height);
   drawControlsHint(g, state, width, height);
   drawBanner(g, state.banner, width);
+  drawRaceHud(g, state, width);
   drawCatchCard(g, state, width, height);
   drawFishingMeter(g, state, width, height);
   drawPrompt(g, state.dialogue ? '' : state.prompt, width, height);

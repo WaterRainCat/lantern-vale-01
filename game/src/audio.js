@@ -53,6 +53,33 @@ export function playSplash() { tone(392, 0, 0.16, 'sine', 0.07); tone(294, 0.05,
 export function playBite() { tone(1175, 0, 0.12, 'square', 0.06); tone(1568, 0.09, 0.18, 'square', 0.06); }
 export function playCatch() { [784, 988, 1175, 1568].forEach((f, i) => tone(f, i * 0.09, 0.45, 'triangle', 0.13)); }
 export function playCook() { tone(523, 0, 0.3, 'triangle', 0.1); tone(659, 0.14, 0.3, 'triangle', 0.1); tone(784, 0.28, 0.5, 'triangle', 0.11); }
+function sweep(from, to, when, length, type = 'sine', volume = 0.12) {
+  if (!ctx) return;
+  const osc = ctx.createOscillator(), gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, ctx.currentTime + when);
+  osc.frequency.exponentialRampToValueAtTime(to, ctx.currentTime + when + length);
+  gain.gain.setValueAtTime(0, ctx.currentTime + when);
+  gain.gain.linearRampToValueAtTime(volume, ctx.currentTime + when + 0.04);
+  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + when + length);
+  osc.connect(gain); gain.connect(master);
+  osc.start(ctx.currentTime + when); osc.stop(ctx.currentTime + when + length + 0.05);
+}
+// Miso's meow: a little rising-then-falling chirp, unmistakably a cat.
+export function playMeow() {
+  sweep(620, 980, 0, 0.16, 'triangle', 0.11);
+  sweep(980, 560, 0.14, 0.24, 'triangle', 0.1);
+}
+// A spade in festival earth, then the lid creaking open.
+export function playDig() {
+  tone(147, 0, 0.14, 'triangle', 0.14); tone(110, 0.13, 0.16, 'triangle', 0.13);
+  sweep(392, 784, 0.3, 0.22, 'sine', 0.1);
+}
+// Checkpoint chime, brighter as the trial nears its finish.
+export function playCheckpoint(last = false) {
+  tone(last ? 1046 : 880, 0, 0.16, 'square', 0.055);
+  tone(last ? 1568 : 1175, 0.08, 0.3, 'square', 0.055);
+}
 export function setEngine(speedRatio, riding) {
   if (!ctx || !engine) return;
   engine.frequency.value = 52 + Math.abs(speedRatio) * 95;

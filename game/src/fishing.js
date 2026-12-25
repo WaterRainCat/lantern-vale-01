@@ -111,4 +111,13 @@ export const ACHIEVEMENTS = [
     detail: 'Thread 6 golden sky rings by balloon', check: (s) => (s.skyRings?.length || 0) >= 6 },
   { id: 'sky-keeper', icon: '🌤️', name: 'Keeper of the Sky', reward: 220,
     detail: 'Thread all 12 golden sky rings', check: (s) => (s.skyRings?.length || 0) >= 12 },
+  { id: 'miso-friend', icon: '🐱', name: 'Miso’s Friend', reward: 50,
+    detail: 'Pet Miso the companion cat 5 times (E beside her)',
+    check: (s) => (s.misoPets || 0) >= 5 },
+  { id: 'treasure-digger', icon: '💰', name: 'Treasure Digger', reward: 120,
+    detail: 'Dig up 5 buried treasure caches (follow Miso’s nose)',
+    check: (s) => (s.treasuresDug?.length || 0) >= 5 },
+  { id: 'lantern-racer', icon: '🏁', name: 'Lantern Racer', reward: 100,
+    detail: 'Finish the cart time trial at the plaza flags',
+    check: (s) => (s.racesFinished || 0) >= 1 },
 ];

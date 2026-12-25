@@ -34,9 +34,26 @@ hold their own catch: cast with Q, watch the bobber, and reel the instant the
 blossoms, star trout in the pine pond, moon eels that only bite after dark,
 and the legendary Golden Lanternfish that rises only at dusk, exactly when the
 lantern strings come on. Cook a catch at any of the four campfires (C) to mend
-hearts, refill stamina and quicken your paws, and earn the journal's eleven
-vale honours — from First Cast and First Flight to Keeper of the Golden Fish
-and Keeper of the Sky — along the way.
+hearts, refill stamina and quicken your paws, and earn the journal's fourteen
+vale honours — from First Cast and First Flight to Keeper of the Golden Fish,
+Keeper of the Sky, Treasure Digger and Lantern Racer — along the way.
+
+**Miso the cat trots at your heels.** Your ginger companion bounds after you
+on foot, rides shotgun in the cart and peeks over the balloon basket, and her
+nose finds what your eyes miss: near a hidden star shard or a buried cache
+she pops an excited **! 喵** bubble, and treasure clues land on your map as
+gold **?** marks. Ten **buried treasure caches** wait where the roads bend —
+dig one up with E for coins, and sometimes a tonic, festival buns or a
+pickled sakura koi. Pet Miso with E whenever she is close (hearts guaranteed).
+And at the chequered flags on the village plaza, the **Lantern Cart Time
+Trial** sends you through eight checkpoint pillars of light — north fork,
+the lake bridge, the lighthouse, down through sakura to the harbour — then
+home against the clock. It is a cart race: hop in a cart first (F), then
+press E at the flags to start, and stay in the cart — hopping out, Esc, or
+running past the two-minute limit calls the trial off, and checkpoints only
+count when you drive through them. A clean run takes about half a minute;
+finishing pays 80 coins plus a speed bonus of up to 80 more (the full bonus
+at 28 seconds or under, fading to none by 88), with a best time to beat.
 
 Villagers wander their home landmarks with things to say (Rosa sells festival
 buns under the lantern strings; Pip will tell you where the eels hide), shadow
@@ -44,10 +61,10 @@ wisps drift out after dark and hunt your lantern (scatter them with a flare),
 ducks paddle Mirror Lake, butterflies work the meadows, fireflies and paper
 lanterns rise at dusk, and the sun rolls through dawn, day, dusk and a starry
 night while petals or rain showers pass over. Twenty star shards hide where the
-roads bend. Progress — quest, coins, fish, journal and all — saves in
-localStorage, so Continue picks the journey up where you left it. Everything is
-drawn and sounded procedurally on one canvas: no images, no libraries, no
-network requests.
+roads bend. Progress — quest, coins, fish, journal, treasure, trial best and
+all — saves in localStorage, so Continue picks the journey up where you left
+it. Everything is drawn and sounded procedurally on one canvas: no images, no
+libraries, no network requests.
 
 ## How to play
 
@@ -56,6 +73,9 @@ network requests.
 | WASD / arrow keys | Walk the valley |
 | Shift | Sprint (stamina) |
 | E | Talk, light shrines, hand in quests, cook |
+| E beside 🐱 Miso | Pet your companion cat — she sniffs out 💎 shards and 💰 treasure |
+| E at a 💰 mound | Dig up a buried treasure cache (clues are ? on the map) |
+| E at the 🏁 flags, in a cart | Start the cart time trial — 8 checkpoint pillars, then home (Esc or hopping out calls it off; on foot the flags just explain) |
 | Q | Fish at a 🎣 bank — cast, wait for the !, reel |
 | C | Cook a caught fish at a 🔥 campfire |
 | B | Keeper's journal — fish codex and vale honours |
@@ -63,8 +83,8 @@ network requests.
 | G | Ride / land the 🎈 festival balloon — thread the ⭕ sky rings |
 | W/S + A/D in a vehicle | Drive and steer (WASD steers the balloon) |
 | Space | Lantern flare — scatters shadow wisps |
-| M | Full valley map with landmarks, fishing banks, campfires, balloon and sky rings |
-| P / Esc | Pause |
+| M | Full valley map with landmarks, fishing banks, campfires, balloon, sky rings, ? treasure clues and 🏁 race |
+| P / Esc | Pause (Esc calls off a running time trial) |
 | H | Help |
 | N | Mute |
 | Mouse | Menus and dialogue |
