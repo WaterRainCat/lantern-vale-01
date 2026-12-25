@@ -8,6 +8,8 @@ import { terrainCanvas, mapCanvas } from './render.js';
 import { BALLOON_DOCK, BOARD_RADIUS, SKY_RINGS, nearestSkyRing } from './balloon.js';
 import { TREASURES, RACE_START, RACE_CHECKPOINTS, raceTarget, formatRaceTime } from './adventure.js';
 import { NOTICE_BOARD, commissionLine, commissionTarget } from './commissions.js';
+import { DERBY_BOARD, DERBY_SECONDS, derbyStandings, nextMedal,
+  formatDerbyTime, derbyLine } from './derby.js';
 import { clamp } from './random.js';
 
 export function panel(g, x, y, w, h, r = 16) {
@@ -104,14 +106,16 @@ export function drawQuestTracker(g, state, width) {
   } else if (state.race) {
     const target = raceTarget(state.race);
     nearby = `🏁 Time trial ${formatRaceTime(state.race.time)} · next: ${target.name} ${metres(target.x, target.y)} m`;
+  } else if (state.derby) {
+    nearby = `${derbyLine(state)} · 🎣 cast at any bank (Q)`;
   } else if (state.skyRings.length < 12) {
     const dockD = metres(state.balloon.x, state.balloon.y);
-    nearby = `✦ Nearby: 🎈 balloon ${dockD} m${canBoard ? ' (G)' : ''} · ⭕ rings ${state.skyRings.length}/12 · 💰 treasure ${state.treasuresDug.length}/10 · 🏁 race`;
+    nearby = `✦ Nearby: 🎈 balloon ${dockD} m${canBoard ? ' (G)' : ''} · ⭕ rings ${state.skyRings.length}/12 · 💰 treasure ${state.treasuresDug.length}/10 · 🏆 derby`;
   } else {
     const dockD = metres(state.balloon.x, state.balloon.y);
     nearby = canBoard
-      ? `✦ Nearby: 🎈 balloon (G) · 🐱 Miso · 💰 treasure ${state.treasuresDug.length}/10 · 🏁 race`
-      : `✦ Nearby: 🎈 balloon ${dockD} m · 🐱 Miso · 💰 treasure ${state.treasuresDug.length}/10 · 🏁 race`;
+      ? `✦ Nearby: 🎈 balloon (G) · 🐱 Miso · 💰 treasure ${state.treasuresDug.length}/10 · 🏆 derby`
+      : `✦ Nearby: 🎈 balloon ${dockD} m · 🐱 Miso · 💰 treasure ${state.treasuresDug.length}/10 · 🏆 derby`;
   }
   if (commission) {
     let commissionSize = narrow ? 13.5 : 15;
@@ -202,6 +206,16 @@ export function drawCompass(g, state, width) {
     while (rel < -Math.PI) rel += Math.PI * 2;
     const x = cx + clamp(rel, -1.15, 1.15) * spread;
     text(g, '📌', x, 44, narrow ? 14 : 16, COLOURS.gold, 'center');
+  }
+  // The derby trophy board at the harbour, so the tournament is findable
+  // from anywhere in the vale.
+  {
+    let rel = Math.atan2(DERBY_BOARD.y - state.player.y,
+      DERBY_BOARD.x - state.player.x) - heading;
+    while (rel > Math.PI) rel -= Math.PI * 2;
+    while (rel < -Math.PI) rel += Math.PI * 2;
+    const x = cx + clamp(rel, -1.15, 1.15) * spread;
+    text(g, '🏆', x, 44, narrow ? 14 : 16, COLOURS.gold, 'center');
   }
 }
 
@@ -315,6 +329,9 @@ function drawMapContents(g, state, x, y, w, h, labels) {
     // The notice board, and a pulsing pin on the active commission's target
     // (nudged clear of the village label pill when it points at the board).
     text(g, '📌', x + NOTICE_BOARD.x * sx + 30, y + NOTICE_BOARD.y * sy + 4, 19, '#fff6e3', 'center');
+    // The derby trophy board on the harbour dock, nudged west of the
+    // harbour label pill and its fishing-bank marker.
+    text(g, '🏆', x + DERBY_BOARD.x * sx - 26, y + DERBY_BOARD.y * sy + 16, 20, '#fff6e3', 'center');
     const pinTarget = commissionTarget(state);
     if (pinTarget && Math.hypot(pinTarget.x - NOTICE_BOARD.x, pinTarget.y - NOTICE_BOARD.y) > 60) {
       const mx = x + pinTarget.x * sx, my = y + pinTarget.y * sy;
@@ -421,6 +438,13 @@ export function drawMinimap(g, state, width) {
     const cl = d > r - 18 ? (r - 18) / d : 1;
     text(g, '📌', cx + (mx - cx) * cl, cy + (my - cy) * cl + 7, 17, '#ffd166', 'center');
   }
+  {
+    const mx = cx + (DERBY_BOARD.x - state.player.x) * scale;
+    const my = cy + (DERBY_BOARD.y - state.player.y) * scale;
+    const d = Math.hypot(mx - cx, my - cy);
+    const cl = d > r - 18 ? (r - 18) / d : 1;
+    text(g, '🏆', cx + (mx - cx) * cl, cy + (my - cy) * cl + 7, 17, '#ffd166', 'center');
+  }
   const target = objectiveTarget(state);
   if (target) {
     const mx = cx + (target[0] - state.player.x) * scale;
@@ -444,11 +468,24 @@ export function drawMinimap(g, state, width) {
   g.closePath(); g.fill(); g.stroke();
   g.restore();
   text(g, 'M · map', cx, cy + r + 30, 15, COLOURS.paper, 'center');
+  // The weather, spelled out where a derby angler plans around it: rain
+  // makes fish bite sooner, rare fish rise, and derby points pay ×1.5.
+  const weatherLine = state.weather === 'rain'
+    ? '🌧️ Rain · fish bite fast · derby ×1.5'
+    : state.weather === 'petals'
+      ? '🌸 Petals drifting'
+      : '☀️ Clear skies';
+  let weatherSize = 14;
+  g.font = `bold ${weatherSize}px ${FONT}`;
+  const weatherW = measuredWidth(g, weatherLine, weatherSize, true);
+  if (weatherW > 182) weatherSize = Math.max(10, weatherSize * 182 / weatherW);
+  text(g, weatherLine, cx, cy + r + 54, weatherSize,
+    state.weather === 'rain' ? '#a0e6ff' : 'rgba(255,246,227,0.85)', 'center', true);
 }
 
 export function drawBigMap(g, state, width, height) {
   g.fillStyle = 'rgba(16,24,38,0.88)'; g.fillRect(0, 0, width, height);
-  const legend = '⭐ quest   ·   📌 commission   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire   ·   🎈 balloon   ·   ⭕ ring   ·   ? treasure clue   ·   🏁 race   ·   ➤ you   M / Esc';
+  const legend = '⭐ quest   ·   📌 commission   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire   ·   🎈 balloon   ·   ⭕ ring   ·   ? treasure clue   ·   🏁 race   ·   🏆 derby   ·   ➤ you   M / Esc';
   g.font = `16.5px ${FONT}`;
   const legendW = g.measureText(legend).width;
   // The one-line legend is wider than the panel on small windows (it spilled
@@ -470,7 +507,7 @@ export function drawBigMap(g, state, width, height) {
   if (twoLine) {
     const legendLines = [
       '⭐ quest   ·   📌 commission   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire',
-      '🎈 balloon   ·   ⭕ sky ring   ·   ? treasure clue   ·   🏁 race   ·   ➤ you   M / Esc',
+      '🎈 balloon   ·   ⭕ sky ring   ·   ? treasure clue   ·   🏁 race   ·   🏆 derby   ·   ➤ you   M / Esc',
     ];
     legendLines.forEach((line, i) => {
       let size = 16.5;
@@ -516,7 +553,7 @@ export function drawControlsHint(g, state, width, height) {
          : state.riding.kind === 'cart' ? 'W/S drive · A/D steer · F out · E race at 🏁'
          : 'W/S sail · A/D steer · F get out']
     : ['WASD move · Shift sprint · Space flare',
-       'E talk/pet/dig · 📌 board · Q fish · G 🎈 · B · M'];
+       'E talk/pet/dig · 📌 board · 🏆 derby · Q fish · G 🎈 · B · M'];
   panel(g, width - 348, height - 92, 330, 74);
   lines.forEach((l, i) => {
     // Fit inside the panel with a real margin (330 wide, text capped at
@@ -628,6 +665,46 @@ export function drawRaceHud(g, state, width) {
     'rgba(255,246,227,0.75)', 'right');
 }
 
+/**
+ * The derby clock and live leaderboard: time left, your score and combo,
+ * all four anglers ranked, and the next medal to chase. Rain is called out
+ * because it pays half as much again.
+ */
+export function drawDerbyHud(g, state, width) {
+  const derby = state.derby;
+  if (!derby) return;
+  const elapsed = DERBY_SECONDS - derby.timeLeft;
+  const rows = derbyStandings(derby.score, elapsed);
+  const rank = rows.findIndex((r) => r.you) + 1;
+  const medal = nextMedal(derby.score);
+  const urgent = derby.timeLeft <= 10;
+  const w = Math.min(560, Math.max(320, width - 32));
+  const guideUp = state.guideTimer > 0 && !state.guideRewarded;
+  const x = guideUp
+    ? clamp(width / 2 - w / 2 + 170, 18, Math.max(18, width - w - 18))
+    : width / 2 - w / 2;
+  const y = 182;
+  panel(g, x, y, w, 92, 20);
+  text(g, `🏆 ${formatDerbyTime(derby.timeLeft)}`, x + 26, y + 44, 32,
+    urgent ? '#ef7aa0' : COLOURS.gold, 'left', true);
+  text(g, `${derby.score} pts · #${rank} of 4`, x + w - 26, y + 32, 19,
+    COLOURS.paper, 'right', true);
+  const chase = medal
+    ? `${medal.score - derby.score} to ${medal.icon} ${medal.name}`
+    : '🥇 gold score reached!';
+  text(g, `${derby.catches} fish · combo ×${derby.combo} · ${chase}` +
+    `${state.weather === 'rain' ? ' · 🌧️ ×1.5' : ''} · Esc calls off`,
+    x + w - 26, y + 56, 13.5, 'rgba(255,246,227,0.8)', 'right');
+  // The four anglers in rank order, you in gold.
+  const board = rows.map((r, i) =>
+    `${i + 1}. ${r.icon} ${r.you ? 'You' : r.name.split(' ')[0]} ${r.score}`).join('   ');
+  let boardSize = 15;
+  g.font = `bold ${boardSize}px ${FONT}`;
+  const boardW = measuredWidth(g, board, boardSize, true);
+  if (boardW > w - 44) boardSize = Math.max(11, boardSize * (w - 44) / boardW);
+  text(g, board, x + w / 2, y + 80, boardSize, '#ffd166', 'center', true);
+}
+
 /** The catch card: species, rarity and whether the journal just grew. */
 export function drawCatchCard(g, state, width, height) {
   const card = state.catchCard;
@@ -665,10 +742,15 @@ export function drawJournal(g, state, width, height) {
   const w = 920, h = 620, x = 0, y = 0;
   panel(g, x, y, w, h, 22);
   text(g, '📖  The Keeper’s Journal', w / 2, y + 48, 30, COLOURS.gold, 'center', true);
-  text(g, `🎣 ${state.fishTotal} caught · 📖 ${speciesKnown(state)}/8 species · ` +
+  const journalStats = `🎣 ${state.fishTotal} caught · 📖 ${speciesKnown(state)}/8 species · ` +
     `⭕ rings ${state.skyRings.length}/12 · 💰 treasure ${state.treasuresDug.length}/10 · ` +
-    `📌 commissions ${state.commissionsDone.length}/6 · 🏁 best ${formatRaceTime(state.raceBest)}`,
-    w / 2, y + 80, 16, COLOURS.paper, 'center');
+    `📌 commissions ${state.commissionsDone.length}/6 · 🏁 best ${formatRaceTime(state.raceBest)} · ` +
+    `🏆 derby best ${state.derbyBest ?? '—'}${state.derbyWins ? ` · wins ${state.derbyWins}` : ''}`;
+  let statsSize = 16;
+  g.font = `${statsSize}px ${FONT}`;
+  const statsW = measuredWidth(g, journalStats, statsSize);
+  if (statsW > w - 48) statsSize = Math.max(12, statsSize * (w - 48) / statsW);
+  text(g, journalStats, w / 2, y + 80, statsSize, COLOURS.paper, 'center');
   // Fish codex: two columns of four.
   text(g, 'Fish of the Vale', x + 40, y + 122, 20, COLOURS.gold, 'left', true);
   FISH_SPECIES.forEach((s, i) => {
@@ -687,25 +769,28 @@ export function drawJournal(g, state, width, height) {
   // Achievements.
   const ax = x + 592;
   text(g, 'Vale Honours', ax, y + 122, 20, COLOURS.gold, 'left', true);
-  // Sixteen honours share the column the fourteen used to fill.
+  // Eighteen honours share the column the fourteen used to fill.
   const honourStep = Math.min(32.5, 448 / ACHIEVEMENTS.length);
   ACHIEVEMENTS.forEach((a, i) => {
     const cy = y + 140 + i * honourStep;
     const done = state.achievements.includes(a.id);
-    text(g, done ? '✅' : a.icon, ax + 14, cy, 15.5, COLOURS.paper, 'center');
-    text(g, a.name, ax + 40, cy - 3, 14.5,
+    // With eighteen honours the rows are ~25px tall, so the name and its
+    // detail shrink a notch to keep clear air between entries.
+    const tight = honourStep < 28;
+    text(g, done ? '✅' : a.icon, ax + 14, cy, tight ? 14 : 15.5, COLOURS.paper, 'center');
+    text(g, a.name, ax + 40, cy - (tight ? 2 : 3), tight ? 13 : 14.5,
       done ? COLOURS.gold : COLOURS.paper, 'left', true);
-    let detailSize = 11.5;
+    let detailSize = tight ? 10.5 : 11.5;
     const detail = `${a.detail} · 🪙${a.reward}`;
     g.font = `${detailSize}px ${FONT}`;
     if (g.measureText(detail).width > 252) {
-      detailSize = Math.max(10, detailSize * 252 / g.measureText(detail).width);
+      detailSize = Math.max(9.5, detailSize * 252 / g.measureText(detail).width);
     }
-    text(g, detail, ax + 40, cy + 12, detailSize,
+    text(g, detail, ax + 40, cy + (tight ? 10 : 12), detailSize,
       'rgba(255,246,227,0.75)', 'left');
   });
-  text(g, '🐱 Miso sniffs out 💰 treasure · 📌 commissions on the village board · 🏁 cart trial · B / Esc',
-    w / 2, y + h - 24, 16, 'rgba(255,246,227,0.85)', 'center');
+  text(g, '🐱 Miso sniffs out 💰 treasure · 📌 commissions · 🏁 cart trial · 🏆 fishing derby at the harbour · B / Esc',
+    w / 2, y + h - 24, 15, 'rgba(255,246,227,0.85)', 'center');
   g.restore();
 }
 
@@ -758,7 +843,8 @@ export function drawTitle(g, width, height, hasSave, mouse, time) {
   text(g, sub2, width / 2, top + 154 * k, fitSize(sub2, 17.5 * k, false), COLOURS.paper, 'center');
   // Feature chips: the whole game's contents at a glance, before Begin.
   const chips = ['📜 6 quest chapters', '🎈 balloon + 12 sky rings', '🎣 8 fish to journal',
-    '🐱 Miso + 10 treasures', '🏁 cart time trial', '📌 commissions + 🎆 fireworks'];
+    '🐱 Miso + 10 treasures', '🏁 cart time trial', '📌 commissions + 🎆 fireworks',
+    '🏆 fishing derby'];
   g.font = `bold 15px ${FONT}`;
   const chipWs = chips.map((c) => g.measureText(c).width + 30);
   const chipsTotal = chipWs.reduce((a, b) => a + b, 0) + (chips.length - 1) * 10;
@@ -812,6 +898,7 @@ export function drawHelp(g, width, height, mouse) {
     ['E beside 🐱 Miso', 'Pet your companion cat — she sniffs out 💎 shards & 💰 treasure'],
     ['E at a 💰 mound / 🏁 flags', 'Dig up treasure / start the trial from a cart (hopping out cancels)'],
     ['E at the 📌 notice board', 'Take a village commission — finish all 6 for 🎆 fireworks'],
+    ['E at the 🏆 derby board', '90-second fishing derby vs Pip, June & Rosa — rain pays ×1.5'],
     ['F', 'Get in / out of the lantern cart or the firefly boat'],
     ['G', 'Ride / land the 🎈 festival balloon — thread the ⭕ sky rings'],
     ['W S + A D in a vehicle', 'Drive and steer; roads are faster than grass'],
@@ -819,12 +906,12 @@ export function drawHelp(g, width, height, mouse) {
     ['Q', 'Fish at a 🎣 bank: cast, wait for the !, press Q to reel'],
     ['C', 'Cook a fish at a 🔥 campfire — heals, quickens paws'],
     ['B', 'Keeper’s journal: fish codex and vale honours'],
-    ['M', 'Full valley map: landmarks, 🎣 banks, 🔥 fires, 🎈, ⭕, ? treasure, 🏁, 📌'],
-    ['P / Esc', 'Pause (Esc calls off a running time trial)        H  this help        N  mute'],
+    ['M', 'Full valley map: landmarks, 🎣 banks, 🔥 fires, 🎈, ⭕, ? treasure, 🏁, 📌, 🏆'],
+    ['P / Esc', 'Pause (Esc calls off a trial or derby)        H  this help        N  mute'],
     ['Mouse', 'Menus and dialogue'],
   ];
   rows.forEach(([key, what], i) => {
-    const y = 92 + i * 25.5;
+    const y = 88 + i * 24;
     // Both columns fit with the emoji safety allowance and a margin inside
     // the 840-wide panel (the M row's emoji line used to run past its edge).
     let keySize = 16.5;
@@ -892,9 +979,10 @@ export function drawVictory(g, state, width, height, mouse, time) {
     `⭕  Sky rings threaded: ${state.skyRings.length} / 12`,
     `💰  Treasure dug up: ${state.treasuresDug.length} / 10   ·   🏁  Cart trial best: ${formatRaceTime(state.raceBest)}`,
     `📌  Notice-board commissions: ${state.commissionsDone.length} / 6`,
+    `🏆  Fishing derby best: ${state.derbyBest ?? '—'} pts · wins ${state.derbyWins} · 🥇${state.derbyMedals.gold} 🥈${state.derbyMedals.silver} 🥉${state.derbyMedals.bronze}`,
     `⏱️  Journey time: ${mins}m ${String(secs).padStart(2, '0')}s`,
   ];
-  stats.forEach((s, i) => text(g, s, width / 2, height / 2 - 34 + i * 27, 18.5, COLOURS.paper, 'center', true));
+  stats.forEach((s, i) => text(g, s, width / 2, height / 2 - 40 + i * 25, 18, COLOURS.paper, 'center', true));
   const buttons = [];
   const bw = 360, bx = width / 2 - bw / 2;
   let by = height / 2 + 168;

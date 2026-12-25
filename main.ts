@@ -6,10 +6,14 @@
 // lantern valley crossed on foot, by cart, by boat and by festival balloon (twelve golden
 // sky rings to thread), with a six-chapter quest, a road network with a gold route, a
 // minimap and full map, villagers, wisps and a day-night cycle, plus fishing at six banks
-// (eight species, dusk and night rarities), campfire cooking, a keeper's journal of fish
-// and sixteen honours, a first-steps checklist for new keepers, Miso the
-// companion cat sniffing out ten buried treasure caches, a lantern-cart time
-// trial, and six notice-board commissions whose hand-ins end in fireworks.
+// (eight species, dusk and night rarities, rain that quickens bites and raises
+// rare fish), campfire cooking, a keeper's journal of fish and eighteen
+// honours, a first-steps checklist for new keepers, Miso the companion cat
+// sniffing out ten buried treasure caches, a lantern-cart time trial, six
+// notice-board commissions whose hand-ins end in fireworks, and the
+// ninety-second Lantern Fishing Derby at the harbour trophy board — combo
+// streaks, rain paying points ×1.5, a live leaderboard against Pip, June and
+// Rosa, and medal scores chalked on the board.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:

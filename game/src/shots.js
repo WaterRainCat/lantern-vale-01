@@ -2,8 +2,9 @@
 // game into a moment a player genuinely reaches — golden hour in the festival
 // village with Miso, the notice board and a treasure clue, racing the
 // lantern-strung lake bridge at dusk under early fireworks, reading the
-// valley map, and night fishing off the harbour dock under a lit shrine and
-// a firework burst — so the screenshots show the game itself, HUD and all.
+// valley map, and a rainy-night fishing derby off the harbour dock, live
+// leaderboard and all, under a lit shrine and a firework burst — so the
+// screenshots show the game itself, HUD and all.
 // A frozen firework burst for the staged scenes: the same ring of sparks
 // launchFireworks makes, laid out deterministically so captures match.
 function stageBurst(state, cx, cy, colour, radius) {
@@ -34,6 +35,9 @@ export function stageShot(name, state) {
   // tracker line, the board's ticked notes and the 📌 markers all show it.
   state.commissionsDone = ['buns-for-toby', 'fresh-catch-pip'];
   state.activeCommission = { id: 'wisp-watch-oren', baseline: 3, goal: 3 };
+  // A derby record worth chasing: one silver, a best just shy of gold.
+  state.derbyBest = 812; state.derbiesPlayed = 3; state.derbyWins = 0;
+  state.derbyMedals = { gold: 0, silver: 1, bronze: 1 };
   state.skyRings = ['ring-village', 'ring-pinewood', 'ring-northwood'];
   state.flights = 2; state.hasCast = true; state.seenMap = true;
   state.guideTimer = 0; state.guideRewarded = true;
@@ -93,19 +97,21 @@ export function stageShot(name, state) {
     state.miso.x = state.player.x - 62; state.miso.y = state.player.y + 26;
     state.camX = state.player.x; state.camY = state.player.y;
   } else if (name === 'night') {
-    // Midnight fishing off the Firefly Harbour dock: a bite on the line, the
-    // lit shrine and campfire behind, wisps drifting in, lanterns rising.
+    // A rainy midnight derby off the Firefly Harbour dock: forty-seven
+    // seconds left, second place with a combo running, a bite on the line,
+    // the trophy board and lit shrine behind, wisps drifting in.
     state.chapter = 4; state.shrinesLit = ['harbour', 'sakura'];
     state.player.x = 1968; state.player.y = 2262; state.player.facing = 1;
     state.player.angle = Math.PI / 2;
     state.fishing = { spotId: 'harbour-dock', spotName: 'Firefly Harbour Dock',
       phase: 'bite', timer: 0.72 };
+    state.derby = { timeLeft: 47, score: 420, catches: 8, combo: 4 };
     state.nearPlace = 'harbour'; state.zoom = 1.08;
     state.miso.x = 1896; state.miso.y = 2296; state.miso.facing = 1;
     state.miso.bubble = '! 喵'; state.miso.bubbleTimer = 999;
-    state.dayPhase = 0.74; state.weather = 'clear';
-    state.banner = { icon: '⚓', title: 'Firefly Harbour',
-      sub: 'Two shrines lit — and something is biting', life: 999 };
+    state.dayPhase = 0.74; state.weather = 'rain';
+    state.banner = { icon: '🏆', title: 'Lantern Fishing Derby',
+      sub: 'Rain pays ×1.5 — and something is biting', life: 999 };
     const cart = state.vehicles[1];
     cart.x = 2268; cart.y = 2318; cart.angle = -0.2;
     const pip = villager('pip'); pip.x = 1878; pip.y = 2188; pip.facing = 1;
@@ -144,7 +150,7 @@ export function stageShot(name, state) {
     const miller = villager('miller'); miller.x = 1180; miller.y = 2180;
     state.dayPhase = 0.46; state.weather = 'petals';
     state.banner = { icon: '🐱', title: 'LANTERN VALE',
-      sub: 'Miso at your heels · 📌 commissions · 🎆 fireworks at dusk', life: 999 };
+      sub: 'Miso at your heels · 📌 commissions · 🏆 fishing derby', life: 999 };
     // camY sits a little north so the notice board's sign clears the banner.
     state.camX = 800; state.camY = 1438;
   }

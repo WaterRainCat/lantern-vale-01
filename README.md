@@ -34,10 +34,10 @@ hold their own catch: cast with Q, watch the bobber, and reel the instant the
 blossoms, star trout in the pine pond, moon eels that only bite after dark,
 and the legendary Golden Lanternfish that rises only at dusk, exactly when the
 lantern strings come on. Cook a catch at any of the four campfires (C) to mend
-hearts, refill stamina and quicken your paws, and earn the journal's sixteen
+hearts, refill stamina and quicken your paws, and earn the journal's eighteen
 vale honours — from First Cast and First Flight to Keeper of the Golden Fish,
-Keeper of the Sky, Treasure Digger, Lantern Racer and Friend of the
-Festival — along the way.
+Keeper of the Sky, Treasure Digger, Lantern Racer, Friend of the
+Festival and Derby Champion — along the way.
 
 **Miso the cat trots at your heels.** Your ginger companion bounds after you
 on foot, rides shotgun in the cart and peeks over the balloon basket, and her
@@ -68,15 +68,31 @@ and the board becomes the village firework mortar — press E any time for a
 show — and once the great lantern burns again, the village launches its
 own slow fireworks at dusk and after dark.
 
+**Ninety seconds, any bank, most points wins.** On the Firefly Harbour dock
+stands the **🏆 Lantern Fishing Derby** trophy board: press E and the clock
+starts. Every fish you land anywhere in the vale scores by rarity (40 for a
+common, 400 for the Golden Lanternfish), consecutive catches build a combo
+bonus, a species new to your journal pays +50, and **rain pays half as much
+again** — showers also make fish bite sooner and rare fish rise more often,
+so the weather line under the minimap is worth planning around. Pip the
+Fisher, Keeper June and Rosa fish the same clock, and the live leaderboard
+HUD ranks all four of you while you cast; travelling to a better bank is
+part of the strategy, and slipping a bite, reeling in early or walking
+away from a cast all break your combo. Finish for a
+purse by rank (220/140/90/40 coins), chase the medal scores chalked on the
+board (🥉 350 · 🥈 600 · 🥇 850), and your best score, wins and medals are
+kept in the journal. Esc calls a derby off.
+
 Villagers wander their home landmarks with things to say (Rosa sells festival
 buns under the lantern strings; Pip will tell you where the eels hide), shadow
 wisps drift out after dark and hunt your lantern (scatter them with a flare),
 ducks paddle Mirror Lake, butterflies work the meadows, fireflies and paper
 lanterns rise at dusk, and the sun rolls through dawn, day, dusk and a starry
-night while petals or rain showers pass over. Twenty star shards hide where the
-roads bend. Progress — quest, coins, fish, journal, treasure, trial best and
-all — saves in localStorage, so Continue picks the journey up where you left
-it. Everything is drawn and sounded procedurally on one canvas: no images, no
+night while petals or rain showers pass over — rain you can fish by, since it
+quickens bites, raises rare fish and pays derby points ×1.5. Twenty star
+shards hide where the roads bend. Progress — quest, coins, fish, journal,
+treasure, trial best, derby best, wins and medals and all — saves in
+localStorage, so Continue picks the journey up where you left it. Everything is drawn and sounded procedurally on one canvas: no images, no
 libraries, no network requests.
 
 ## How to play
@@ -90,15 +106,16 @@ libraries, no network requests.
 | E at a 💰 mound | Dig up a buried treasure cache (clues are ? on the map) |
 | E at the 🏁 flags, in a cart | Start the cart time trial — 8 checkpoint pillars, then home (Esc or hopping out calls it off; on foot the flags just explain) |
 | E at the 📌 notice board | Take the next village commission (6 in all) — hand-ins end in 🎆 fireworks; all six done, E launches a show |
-| Q | Fish at a 🎣 bank — cast, wait for the !, reel |
+| E at the 🏆 derby board | Start the 90-second fishing derby at the harbour — any bank scores, combos and rain ×1.5, live leaderboard vs Pip, June and Rosa (Esc calls it off) |
+| Q | Fish at a 🎣 bank — cast, wait for the !, reel (rain: faster bites, rarer fish) |
 | C | Cook a caught fish at a 🔥 campfire |
 | B | Keeper's journal — fish codex and vale honours |
 | F | Get in / out of the lantern cart or firefly boat |
 | G | Ride / land the 🎈 festival balloon — thread the ⭕ sky rings |
 | W/S + A/D in a vehicle | Drive and steer (WASD steers the balloon) |
 | Space | Lantern flare — scatters shadow wisps |
-| M | Full valley map with landmarks, fishing banks, campfires, balloon, sky rings, ? treasure clues, 🏁 race and 📌 commission |
-| P / Esc | Pause (Esc calls off a running time trial) |
+| M | Full valley map with landmarks, fishing banks, campfires, balloon, sky rings, ? treasure clues, 🏁 race, 📌 commission and 🏆 derby board |
+| P / Esc | Pause (Esc calls off a running time trial or fishing derby) |
 | H | Help |
 | N | Mute |
 | Mouse | Menus and dialogue |

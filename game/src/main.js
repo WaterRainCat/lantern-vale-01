@@ -1,6 +1,7 @@
 // Lantern Vale: an open-world valley you cross on foot, by lantern cart and by
 // boat. This module owns the game state and loop — movement and driving, quests
-// and dialogue, pickups, discovery, weather and the day-night cycle — while
+// and dialogue, pickups, discovery, weather and the day-night cycle, and the
+// ninety-second Lantern Fishing Derby at the harbour trophy board — while
 // render.js draws the world and hud.js draws everything over it.
 import { WORLD, DAY_SECONDS, WALK_SPEED, SPRINT_SPEED, CART_MAX_SPEED,
   BOAT_MAX_SPEED, INTERACT_RADIUS, FLARE_RADIUS } from './config.js';
@@ -14,7 +15,9 @@ import { FISHING_SPOTS, CAMPFIRES, ACHIEVEMENTS, rollFish, speciesById, speciesK
 import { drawQuestTracker, drawCompass, drawMinimap, drawBigMap, drawStatusBars,
   drawControlsHint, drawPrompt, drawDialogue, drawBanner, drawTitle, drawHelp, drawGuideCard,
   drawPause, drawVictory, drawJournal, drawCatchCard, drawFishingMeter, drawRaceHud,
-  hitButton } from './hud.js';
+  drawDerbyHud, hitButton } from './hud.js';
+import { DERBY_BOARD, DERBY_BOARD_RADIUS, DERBY_SECONDS, DERBY_PURSE,
+  derbyPoints, derbyStandings, derbyRank, derbyMedal, formatDerbyTime } from './derby.js';
 import { installInput, keys, moveAxis, wasPressed, endFrame, mouse } from './input.js';
 import { ensureAudio, playPickup, playCoin, playFanfare, playFlare, playHurt,
   playTalk, playSplash, playBite, playCatch, playCook, playMeow, playDig, playCheckpoint,
@@ -67,6 +70,8 @@ function freshState() {
     miso: makeMiso(), misoPets: 0, treasuresDug: [], treasureClues: [],
     race: null, raceBest: null, racesFinished: 0,
     commissionsDone: [], activeCommission: null,
+    derby: null, derbyBest: null, derbiesPlayed: 0, derbyWins: 0,
+    derbyMedals: { gold: 0, silver: 0, bronze: 0 },
     fireworks: [], fireworkTimer: 4, fireworkCooldown: 0,
     hasCast: false, seenMap: false, guideRewarded: false, guideTimer: 0,
     playSeconds: 0, saveTimer: 0, prompt: '', nearPlace: 'village',
@@ -199,7 +204,10 @@ function nearestCampfire() {
 }
 function castWait() {
   const eager = duskAt(state.dayPhase) > 0.4 || darknessAt(state.dayPhase) > 0.42;
-  return (1.7 + Math.random() * 2.6) * (eager ? 0.72 : 1);
+  // Rain stirs the water and the fish bite sooner — weather you can plan
+  // a derby around, not just look at.
+  const rain = state.weather === 'rain' ? 0.62 : 1;
+  return (1.7 + Math.random() * 2.6) * (eager ? 0.72 : 1) * rain;
 }
 function startFishing(spot) {
   state.hasCast = true;
@@ -210,20 +218,36 @@ function startFishing(spot) {
   announce(`You cast your line at ${spot.name}. Press Q when a fish bites.`);
 }
 function landFish(spot) {
-  const species = rollFish(spot, darknessAt(state.dayPhase), duskAt(state.dayPhase));
+  const species = rollFish(spot, darknessAt(state.dayPhase), duskAt(state.dayPhase),
+    Math.random, state.weather);
   const isNew = !(state.fishCodex[species.id] > 0);
   state.fishCodex[species.id] = (state.fishCodex[species.id] || 0) + 1;
   state.fishBag.push(species.id);
   state.fishTotal += 1;
   state.coins += species.value;
+  // In a derby every landed fish scores: rarity points, a combo streak
+  // bonus, a new-species bonus, and half as much again in the rain.
+  let derbyNote = '';
+  if (state.derby) {
+    state.derby.combo += 1;
+    state.derby.catches += 1;
+    const pts = derbyPoints(species,
+      { combo: state.derby.combo, isNew, weather: state.weather });
+    state.derby.score += pts.total;
+    const rank = derbyRank(state.derby.score, DERBY_SECONDS - state.derby.timeLeft);
+    derbyNote = ` · 🏆 +${pts.total} pts${pts.rain ? ' (rain ×1.5)' : ''}` +
+      `${state.derby.combo > 1 ? ` · combo ×${state.derby.combo}` : ''} · #${rank}`;
+    floater(spot.castX, spot.castY - 118, `🏆 +${pts.total} pts`);
+  }
   state.catchCard = {
     icon: species.icon, life: 3.6,
     title: `${isNew ? 'New species! ' : ''}${species.name}`,
-    sub: `${species.rarity} · +${species.value} 🪙 bounty · journal ${speciesKnown(state)}/8 · cook at 🔥`,
+    sub: `${species.rarity} · +${species.value} 🪙 bounty · journal ${speciesKnown(state)}/8${derbyNote}`,
   };
   floater(spot.castX, spot.castY - 70, `${species.icon} ${species.name}!`);
   playCatch();
-  announce(`You caught a ${species.name}. It is in your bag; cook it at a campfire.`);
+  announce(`You caught a ${species.name}. It is in your bag; cook it at a campfire.` +
+    (derbyNote ? ` Derby score ${state.derby.score}, ${formatDerbyTime(state.derby.timeLeft)} left.` : ''));
   checkAchievements();
   persist();
 }
@@ -233,6 +257,11 @@ function reelIn() {
   state.fishing = null;
   if (phase === 'bite' && spot) landFish(spot);
   else {
+    // Reeling in early breaks a derby combo streak.
+    if (state.derby && state.derby.combo > 0) {
+      state.derby.combo = 0;
+      floater(state.player.x, state.player.y - 148, '🏆 Combo lost');
+    }
     playSplash();
     floater(state.player.x, state.player.y - 110, '🎣 Reeled in — nothing yet');
   }
@@ -242,6 +271,12 @@ function stepFishing(dt) {
   const [ax, ay] = moveAxis();
   if (ax || ay) { // walking away reels the line in
     state.fishing = null;
+    // Walking away breaks a derby combo streak, just like reeling in
+    // early or slipping a bite.
+    if (state.derby && state.derby.combo > 0) {
+      state.derby.combo = 0;
+      floater(state.player.x, state.player.y - 148, '🏆 Combo lost');
+    }
     floater(state.player.x, state.player.y - 110, '🎣 Line reeled in');
     return;
   }
@@ -253,9 +288,14 @@ function stepFishing(dt) {
     playBite();
     announce('A bite! Press Q to reel it in.');
   } else {
-    // It slipped the hook — the cast stays out for another try.
+    // It slipped the hook — the cast stays out for another try, and a
+    // derby combo streak ends with the splash.
     const spot = FISHING_SPOTS.find((s) => s.id === state.fishing.spotId);
     if (spot) floater(spot.castX, spot.castY - 64, '💦 It slipped away…');
+    if (state.derby && state.derby.combo > 0) {
+      state.derby.combo = 0;
+      floater(state.player.x, state.player.y - 148, '🏆 Combo lost');
+    }
     playSplash();
     state.fishing.phase = 'waiting';
     state.fishing.timer = castWait();
@@ -282,6 +322,83 @@ function cookMeal(fire) {
   announce(`You cook the ${species.name}. Hearts mended and paws quickened.`);
   checkAchievements();
   persist();
+}
+
+// ---- the Lantern Fishing Derby ----------------------------------------------
+/**
+ * E at the harbour trophy board: start a ninety-second derby, or read the
+ * live standings while one is running. Free to enter, any bank in the vale
+ * scores, and the clock runs wherever you fish — travelling to a better
+ * bank is part of the strategy.
+ */
+function useDerbyBoard() {
+  if (state.derby) {
+    const rows = derbyStandings(state.derby.score,
+      DERBY_SECONDS - state.derby.timeLeft);
+    state.dialogue = { name: '🏆 Lantern Fishing Derby',
+      // Dialogue lines do not wrap, so the standings stay one short line.
+      line: rows.map((r, i) => `${i + 1} ${r.you ? 'You' : r.name.split(' ')[0]} ${r.score}`)
+        .join(' · ') + ` · ${formatDerbyTime(state.derby.timeLeft)} left — cast (Q)!` };
+    return;
+  }
+  if (state.race) {
+    banner('🏆', 'Lantern Fishing Derby',
+      'Finish or call off the cart time trial first');
+    return;
+  }
+  state.derby = { timeLeft: DERBY_SECONDS, score: 0, catches: 0, combo: 0 };
+  state.fishing = null;
+  playFanfare();
+  banner('🏆', 'Lantern Fishing Derby!',
+    `90 seconds · any 🎣 bank scores · beat Pip, June & Rosa` +
+    `${state.weather === 'rain' ? ' · 🌧️ rain: points ×1.5!' : ''}`);
+  announce('The fishing derby starts. Ninety seconds: catch fish at any bank. ' +
+    'Rare fish, combo streaks and new species score most; rain pays half as much again. ' +
+    'Esc calls the derby off.');
+}
+function cancelDerby(reason) {
+  if (!state.derby) return;
+  state.derby = null;
+  state.fishing = null;
+  banner('🏆', 'Derby called off', reason);
+  announce(`Fishing derby called off: ${reason}`);
+}
+function finishDerby() {
+  const derby = state.derby;
+  state.derby = null;
+  state.fishing = null;
+  const rank = derbyRank(derby.score, DERBY_SECONDS);
+  const medal = derbyMedal(derby.score);
+  const purse = DERBY_PURSE[rank - 1] || 0;
+  const isBest = state.derbyBest == null || derby.score > state.derbyBest;
+  if (isBest) state.derbyBest = derby.score;
+  state.derbiesPlayed += 1;
+  if (rank === 1) state.derbyWins += 1;
+  if (medal) state.derbyMedals[medal.id] += 1;
+  state.coins += purse;
+  playFanfare();
+  const rows = derbyStandings(derby.score, DERBY_SECONDS);
+  state.catchCard = {
+    icon: medal ? medal.icon : '🏆', life: 5,
+    title: `Derby finished — #${rank} of 4 · ${derby.score} pts${medal ? ` · ${medal.name}!` : ''}`,
+    sub: `${derby.catches} fish · +${purse} 🪙 purse · best ${state.derbyBest}` +
+      `${isBest ? ' (new best!)' : ''} · ${rows.map((r) => `${r.you ? 'You' : r.name.split(' ')[0]} ${r.score}`).join(' · ')}`,
+  };
+  floater(DERBY_BOARD.x, DERBY_BOARD.y - 190,
+    `🏆 #${rank} · ${derby.score} pts +${purse} 🪙`);
+  if (rank === 1 || medal?.id === 'gold') {
+    launchFireworks(state.player.x, state.player.y, 6);
+  }
+  announce(`The derby ends. You finish number ${rank} of 4 with ${derby.score} points` +
+    `${medal ? ` and a ${medal.name.toLowerCase()} medal` : ''}, earning ${purse} coins. ` +
+    `Your best derby score is ${state.derbyBest}.`);
+  checkAchievements();
+  persist();
+}
+function stepDerby(dt) {
+  if (!state.derby || shot) return;
+  state.derby.timeLeft -= dt;
+  if (state.derby.timeLeft <= 0) finishDerby();
 }
 
 // ---- Miso, buried treasure and the cart time trial --------------------------
@@ -333,6 +450,12 @@ function digTreasure(treasure) {
 
 function startRace() {
   if (state.race) return;
+  if (state.derby) {
+    banner('🏁', 'Lantern Cart Time Trial',
+      'The fishing derby clock is running — Esc calls it off');
+    announce('Finish or call off the fishing derby before starting the time trial.');
+    return;
+  }
   // Cart only: on foot, in the boat or in the balloon the flags just explain
   // themselves — the trial never starts (and stepRace never advances it)
   // without a cart under the keeper.
@@ -669,13 +792,22 @@ function nearestInteract() {
       best = { d, kind: 'board', label, act: () => useNoticeBoard() };
     }
   }
+  {
+    const d = distance(p.x, p.y, DERBY_BOARD.x, DERBY_BOARD.y);
+    if (d < DERBY_BOARD_RADIUS && (!best || d < best.d)) {
+      const label = state.derby
+        ? `E · 🏆 Derby standings — ${state.derby.score} pts, ${formatDerbyTime(state.derby.timeLeft)} left`
+        : `E · 🏆 Start the fishing derby (90s${state.derbyBest != null ? ` · best ${state.derbyBest}` : ''})`;
+      best = { d, kind: 'derby', label, act: () => useDerbyBoard() };
+    }
+  }
   // Petting Miso is the fallback E: she follows close, so her score carries
-  // a penalty — and a campfire, shrine, treasure mound, the race flags or
-  // the notice board in range always win the key outright, however close
-  // she is sitting.
+  // a penalty — and a campfire, shrine, treasure mound, the race flags, the
+  // notice board or the derby board in range always win the key outright,
+  // however close she is sitting.
   const misoD = distance(p.x, p.y, state.miso.x, state.miso.y);
   const keyPriority = best &&
-    ['campfire', 'shrine', 'race', 'treasure', 'board'].includes(best.kind);
+    ['campfire', 'shrine', 'race', 'treasure', 'board', 'derby'].includes(best.kind);
   if (misoD < 104 && !keyPriority && (!best || misoD + 110 < best.d)) {
     best = { d: misoD + 110, kind: 'miso', label: 'E · Pet Miso 🐱', act: () => petMiso() };
   }
@@ -935,6 +1067,15 @@ function startJourney(continueSave) {
       commissionsDone: Array.isArray(saved.commissionsDone)
         ? [...new Set(saved.commissionsDone.filter((id) => commissionById(id)))] : [],
       activeCommission: null,
+      // Derby records default cleanly for saves from before the board existed.
+      derbyBest: Number.isFinite(saved.derbyBest) ? saved.derbyBest : null,
+      derbiesPlayed: Math.max(0, saved.derbiesPlayed | 0),
+      derbyWins: Math.max(0, saved.derbyWins | 0),
+      derbyMedals: {
+        gold: Math.max(0, saved.derbyMedals?.gold | 0),
+        silver: Math.max(0, saved.derbyMedals?.silver | 0),
+        bronze: Math.max(0, saved.derbyMedals?.bronze | 0),
+      },
     });
     if (saved.activeCommission && commissionById(saved.activeCommission.id) &&
         !state.commissionsDone.includes(saved.activeCommission.id)) {
@@ -1051,6 +1192,7 @@ function update(dt, time) {
     if (state.mapOpen) state.mapOpen = false;
     else if (state.journalOpen) state.journalOpen = false;
     else if (state.race) cancelRace('You called the trial off');
+    else if (state.derby) cancelDerby('You called the derby off');
     else state.screen = 'pause';
   }
   if (wasPressed('p')) state.screen = 'pause';
@@ -1062,6 +1204,9 @@ function update(dt, time) {
     const target = objectiveTarget(state);
     state.route = target ? findRoute(state.player.x, state.player.y, target[0], target[1]) : null;
   }
+  // The derby clock runs even with the map or journal open — the rivals do
+  // not stop fishing while you read.
+  stepDerby(dt);
   if (state.mapOpen || state.journalOpen) return;
   if (state.dialogue && (wasPressed('e', 'enter') || mouse.clicked)) {
     state.dialogue = null;
@@ -1160,6 +1305,7 @@ function update(dt, time) {
     }
     state.flying = false;
     state.race = null;
+    state.derby = null;
     state.player.x = 700; state.player.y = 1600;
     state.miso.x = 640; state.miso.y = 1646; state.miso.vx = 0; state.miso.vy = 0;
     banner('🏮', 'You wake in Lantern Village', 'The lanterns kept you safe — Miso stayed by you');
@@ -1220,6 +1366,7 @@ function drawHud(time) {
   drawControlsHint(g, state, width, height);
   drawBanner(g, state.banner, width);
   drawRaceHud(g, state, width);
+  drawDerbyHud(g, state, width);
   drawCatchCard(g, state, width, height);
   drawFishingMeter(g, state, width, height);
   drawPrompt(g, state.dialogue ? '' : state.prompt, width, height);

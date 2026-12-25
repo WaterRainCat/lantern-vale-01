@@ -62,17 +62,23 @@ export function speciesKnown(state) {
 /**
  * Roll a catch for a spot. Common fish dominate; the Moon Eel needs darkness,
  * and the Golden Lanternfish only rises in the dusk band — which is exactly
- * when the lanterns come on, so patient keepers fish at sunset.
+ * when the lanterns come on, so patient keepers fish at sunset. Rain stirs
+ * the water: uncommon fish rise more often and the rare ones nearly twice
+ * as often, so a shower is the derby angler's friend.
  */
-export function rollFish(spot, darkness, dusk, rand = Math.random) {
+export function rollFish(spot, darkness, dusk, rand = Math.random, weather = 'clear') {
   const pool = [];
   for (const s of FISH_SPECIES) {
     if (!s.waters.includes(spot.water)) continue;
     if (s.night && darkness < 0.42) continue;
     if (s.dusk && dusk < 0.45) continue;
-    const weight = s.rarity === 'Common' ? 46
+    let weight = s.rarity === 'Common' ? 46
       : s.rarity === 'Uncommon' ? 22
       : s.rarity === 'Rare' ? 8 : 3;
+    if (weather === 'rain') {
+      if (s.rarity === 'Uncommon') weight *= 1.3;
+      else if (s.rarity === 'Rare' || s.rarity === 'Legendary') weight *= 1.8;
+    }
     pool.push([s, weight]);
   }
   if (!pool.length) return FISH_SPECIES[0];
@@ -126,4 +132,10 @@ export const ACHIEVEMENTS = [
   { id: 'festival-friend', icon: '🎆', name: 'Friend of the Festival', reward: 200,
     detail: 'Finish all 6 notice-board commissions',
     check: (s) => (s.commissionsDone?.length || 0) >= 6 },
+  { id: 'derby-debut', icon: '🏆', name: 'Derby Debut', reward: 60,
+    detail: 'Finish a Lantern Fishing Derby at the harbour board',
+    check: (s) => (s.derbiesPlayed || 0) >= 1 },
+  { id: 'derby-champion', icon: '🥇', name: 'Derby Champion', reward: 250,
+    detail: 'Win the fishing derby — match or outscore Pip, June and Rosa',
+    check: (s) => (s.derbyWins || 0) >= 1 },
 ];

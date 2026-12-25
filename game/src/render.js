@@ -8,6 +8,7 @@ import { FISHING_SPOTS, CAMPFIRES, spotById } from './fishing.js';
 import { BALLOON_DOCK, SKY_RINGS, nearestSkyRing } from './balloon.js';
 import { TREASURES, RACE_START, RACE_CHECKPOINTS } from './adventure.js';
 import { NOTICE_BOARD, COMMISSIONS } from './commissions.js';
+import { DERBY_BOARD, formatDerbyTime } from './derby.js';
 import { clamp, lerp } from './random.js';
 
 let terrain = null;
@@ -1641,6 +1642,72 @@ function drawNoticeBoard(g, state, time, darkness) {
   g.fillStyle = '#ffcf5c'; g.fillText(sign, x, y - 172);
 }
 
+/**
+ * The derby trophy board on Firefly Harbour dock: a roofed scoreboard with
+ * a golden cup, the medal thresholds chalked under it and the keeper's best
+ * score pinned at the top — the tournament's front door.
+ */
+function drawDerbyBoard(g, state, time, darkness) {
+  const { x, y } = DERBY_BOARD;
+  shadow(g, x, y + 10, 78, 16);
+  g.fillStyle = '#6b4a2f';
+  g.fillRect(x - 62, y - 92, 11, 100);
+  g.fillRect(x + 51, y - 92, 11, 100);
+  g.fillStyle = '#2f4858';
+  g.beginPath(); g.roundRect(x - 76, y - 126, 152, 100, 8); g.fill();
+  g.strokeStyle = '#ffcf5c'; g.lineWidth = 3.4;
+  g.beginPath(); g.roundRect(x - 76, y - 126, 152, 100, 8); g.stroke();
+  // Chalk lines for the standings.
+  g.strokeStyle = 'rgba(255,246,227,0.35)'; g.lineWidth = 2;
+  for (const dy of [-64, -42, -20]) {
+    g.beginPath(); g.moveTo(x - 64, y + dy); g.lineTo(x + 64, y + dy); g.stroke();
+  }
+  // Little roof with two paper lanterns swinging under it.
+  g.fillStyle = '#2a9d8f';
+  g.beginPath();
+  g.moveTo(x - 88, y - 122); g.lineTo(x, y - 160); g.lineTo(x + 88, y - 122);
+  g.lineTo(x + 76, y - 112); g.lineTo(x, y - 144); g.lineTo(x - 76, y - 112);
+  g.closePath(); g.fill();
+  for (const s of [-1, 1]) {
+    const lx = x + s * 70, ly = y - 104 + Math.sin(time * 2.4 + s) * 2;
+    const glow = g.createRadialGradient(lx, ly, 2, lx, ly, 36);
+    glow.addColorStop(0, `rgba(255,190,90,${0.35 + darkness * 0.55})`);
+    glow.addColorStop(1, 'rgba(255,190,90,0)');
+    g.fillStyle = glow; g.beginPath(); g.arc(lx, ly, 36, 0, 7); g.fill();
+    g.fillStyle = '#ffb347';
+    g.beginPath(); g.ellipse(lx, ly, 8, 10, 0, 0, 7); g.fill();
+  }
+  // The golden cup, bobbing gently over the chalk.
+  const bob = Math.sin(time * 2.8) * 3;
+  const glow = g.createRadialGradient(x, y - 92 + bob, 3, x, y - 92 + bob, 44);
+  glow.addColorStop(0, 'rgba(255,207,92,0.65)'); glow.addColorStop(1, 'rgba(255,207,92,0)');
+  g.fillStyle = glow; g.beginPath(); g.arc(x, y - 92 + bob, 44, 0, 7); g.fill();
+  g.font = '40px serif'; g.textAlign = 'center';
+  g.fillText('🏆', x, y - 78 + bob);
+  // Medal thresholds and the keeper's best, chalked on the board.
+  g.font = `bold 15.5px ${FONT}`;
+  g.fillStyle = '#fff6e3';
+  g.fillText('🥇 850   🥈 600   🥉 350', x, y - 48);
+  g.font = `bold 15px ${FONT}`;
+  g.fillStyle = '#ffcf5c';
+  g.fillText(state.derby
+    ? `You ${state.derby.score} pts · ${formatDerbyTime(state.derby.timeLeft)} left`
+    : state.derbyBest != null
+      ? `Best ${state.derbyBest} pts · wins ${state.derbyWins}`
+      : 'Beat Pip, June & Rosa!', x, y - 26);
+  g.font = `13.5px ${FONT}`;
+  g.fillStyle = 'rgba(255,246,227,0.85)';
+  g.fillText('90 seconds · any bank · rain ×1.5', x, y - 6);
+  // The painted sign, sized to its text like the other boards.
+  const sign = state.derby ? '🏆 DERBY — GO!' : '🏆 Fishing Derby · E';
+  g.font = `bold 17.5px ${FONT}`;
+  const w = g.measureText(sign).width + 32;
+  g.fillStyle = 'rgba(24,34,48,0.88)';
+  g.strokeStyle = COLOURS.panelEdge; g.lineWidth = 2.4;
+  g.beginPath(); g.roundRect(x - w / 2, y - 204, w, 36, 12); g.fill(); g.stroke();
+  g.fillStyle = '#ffcf5c'; g.fillText(sign, x, y - 180);
+}
+
 /** Firework sparks over the rooftops: bright heads with short falling trails.
  * Drawn after the sky wash (like the night glows), or the night overlay
  * would dim them to nothing — they are light in the sky, not ground. */
@@ -1816,6 +1883,11 @@ export function drawWorld(g, view, state, scenery, time) {
       NOTICE_BOARD.y > top && NOTICE_BOARD.y < bottom) {
     drawables.push({ y: NOTICE_BOARD.y + 12,
       draw: () => drawNoticeBoard(g, state, time, darkness) });
+  }
+  if (DERBY_BOARD.x > left && DERBY_BOARD.x < right &&
+      DERBY_BOARD.y > top && DERBY_BOARD.y < bottom) {
+    drawables.push({ y: DERBY_BOARD.y + 12,
+      draw: () => drawDerbyBoard(g, state, time, darkness) });
   }
   const p = state.player;
   if (state.riding) {

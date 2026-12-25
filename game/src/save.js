@@ -20,6 +20,8 @@ export function saveGame(state) {
       raceBest: state.raceBest, racesFinished: state.racesFinished,
       misoPets: state.misoPets,
       commissionsDone: state.commissionsDone, activeCommission: state.activeCommission,
+      derbyBest: state.derbyBest, derbiesPlayed: state.derbiesPlayed,
+      derbyWins: state.derbyWins, derbyMedals: state.derbyMedals,
     }));
   } catch { /* storage unavailable: the journey simply is not kept */ }
 }
