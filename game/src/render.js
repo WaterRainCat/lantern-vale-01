@@ -7,6 +7,7 @@ import { LAKE, BRIDGE, PONDS, ROAD_NODES, ROAD_EDGES, LANDMARKS, pointOnRoad,
 import { FISHING_SPOTS, CAMPFIRES, spotById } from './fishing.js';
 import { BALLOON_DOCK, SKY_RINGS, nearestSkyRing } from './balloon.js';
 import { TREASURES, RACE_START, RACE_CHECKPOINTS } from './adventure.js';
+import { NOTICE_BOARD, COMMISSIONS } from './commissions.js';
 import { clamp, lerp } from './random.js';
 
 let terrain = null;
@@ -1559,6 +1560,116 @@ function drawRaceFlags(g, state, time) {
   }
 }
 
+/**
+ * The festival notice board east of the plaza: a roofed wooden board with
+ * the six commissions pinned to it — done notes get a green tick, the next
+ * one glows, and a painted sign tells every passer-by to press E.
+ */
+function drawNoticeBoard(g, state, time, darkness) {
+  const { x, y } = NOTICE_BOARD;
+  shadow(g, x, y + 10, 74, 16);
+  // Posts and the board itself.
+  g.fillStyle = '#6b4a2f';
+  g.fillRect(x - 58, y - 88, 11, 96);
+  g.fillRect(x + 47, y - 88, 11, 96);
+  g.fillStyle = '#8a5a33';
+  g.beginPath(); g.roundRect(x - 72, y - 118, 144, 92, 8); g.fill();
+  g.strokeStyle = '#5d3d22'; g.lineWidth = 4;
+  g.beginPath(); g.roundRect(x - 72, y - 118, 144, 92, 8); g.stroke();
+  // Plank lines.
+  g.strokeStyle = 'rgba(93,61,34,0.5)'; g.lineWidth = 2;
+  for (const dy of [-88, -58]) {
+    g.beginPath(); g.moveTo(x - 68, y + dy); g.lineTo(x + 68, y + dy); g.stroke();
+  }
+  // Little roof with two paper lanterns swinging under it.
+  g.fillStyle = '#c0392b';
+  g.beginPath();
+  g.moveTo(x - 84, y - 114); g.lineTo(x, y - 152); g.lineTo(x + 84, y - 114);
+  g.lineTo(x + 72, y - 104); g.lineTo(x, y - 136); g.lineTo(x - 72, y - 104);
+  g.closePath(); g.fill();
+  for (const s of [-1, 1]) {
+    const lx = x + s * 66, ly = y - 96 + Math.sin(time * 2.4 + s) * 2;
+    const glow = g.createRadialGradient(lx, ly, 2, lx, ly, 36);
+    glow.addColorStop(0, `rgba(255,190,90,${0.35 + darkness * 0.55})`);
+    glow.addColorStop(1, 'rgba(255,190,90,0)');
+    g.fillStyle = glow; g.beginPath(); g.arc(lx, ly, 36, 0, 7); g.fill();
+    g.fillStyle = '#ffb347';
+    g.beginPath(); g.ellipse(lx, ly, 8, 10, 0, 0, 7); g.fill();
+  }
+  // The six pinned notes: two rows of three, each with its commission icon.
+  const nextId = COMMISSIONS.find((c) => !state.commissionsDone.includes(c.id))?.id;
+  COMMISSIONS.forEach((commission, i) => {
+    const nx = x - 46 + (i % 3) * 46;
+    const ny = y - 96 + Math.floor(i / 3) * 42;
+    const done = state.commissionsDone.includes(commission.id);
+    const isNext = commission.id === nextId && !state.activeCommission;
+    const isActive = state.activeCommission?.id === commission.id;
+    if (isNext || isActive) {
+      const pulse = 0.55 + Math.sin(time * 3.6) * 0.25;
+      const glow = g.createRadialGradient(nx, ny + 14, 3, nx, ny + 14, 34);
+      glow.addColorStop(0, `rgba(255,207,92,${pulse})`);
+      glow.addColorStop(1, 'rgba(255,207,92,0)');
+      g.fillStyle = glow; g.beginPath(); g.arc(nx, ny + 14, 34, 0, 7); g.fill();
+    }
+    g.save();
+    g.translate(nx, ny + 14); g.rotate((i % 2 ? 1 : -1) * 0.045);
+    g.fillStyle = done ? '#dff3e2' : '#fff6e3';
+    g.strokeStyle = isActive ? '#ffbe2e' : 'rgba(93,61,34,0.6)';
+    g.lineWidth = isActive ? 3 : 1.6;
+    g.beginPath(); g.roundRect(-17, -14, 34, 30, 3); g.fill(); g.stroke();
+    // Scribbled lines under the icon, and a red pin at the top.
+    g.strokeStyle = 'rgba(34,48,63,0.45)'; g.lineWidth = 1.8;
+    for (const dy of [8, 12.5]) {
+      g.beginPath(); g.moveTo(-11, dy); g.lineTo(11, dy); g.stroke();
+    }
+    g.fillStyle = '#e63946';
+    g.beginPath(); g.arc(0, -13, 3.6, 0, 7); g.fill();
+    g.restore();
+    g.font = '17px serif'; g.textAlign = 'center';
+    g.fillText(done ? '✅' : commission.icon, nx, ny + 12);
+  });
+  // The painted sign, sized to its text like the race sign.
+  const allDone = state.commissionsDone.length >= COMMISSIONS.length;
+  const sign = allDone ? '🎆 Fireworks · E'
+    : state.activeCommission ? '📌 Under way…'
+    : '📌 Notice Board · E';
+  g.font = `bold 17.5px ${FONT}`; g.textAlign = 'center';
+  const w = g.measureText(sign).width + 32;
+  g.fillStyle = 'rgba(24,34,48,0.88)';
+  g.strokeStyle = COLOURS.panelEdge; g.lineWidth = 2.4;
+  g.beginPath(); g.roundRect(x - w / 2, y - 196, w, 36, 12); g.fill(); g.stroke();
+  g.fillStyle = '#ffcf5c'; g.fillText(sign, x, y - 172);
+}
+
+/** Firework sparks over the rooftops: bright heads with short falling trails.
+ * Drawn after the sky wash (like the night glows), or the night overlay
+ * would dim them to nothing — they are light in the sky, not ground. */
+function drawFireworks(g, view, state, time) {
+  if (!state.fireworks?.length) return;
+  g.save();
+  g.translate(view.width / 2, view.height / 2);
+  g.scale(view.zoom, view.zoom);
+  g.translate(-view.camX, -view.camY);
+  g.globalCompositeOperation = 'lighter';
+  g.lineCap = 'round';
+  for (const p of state.fireworks) {
+    const alpha = clamp(p.life / p.maxLife, 0, 1);
+    const twinkle = 0.75 + 0.25 * Math.sin(time * 22 + p.x * 0.7 + p.y);
+    g.strokeStyle = p.colour;
+    g.globalAlpha = alpha * twinkle * 0.85;
+    g.lineWidth = p.size;
+    g.beginPath();
+    g.moveTo(p.x - p.vx * 0.09, p.y - p.vy * 0.09);
+    g.lineTo(p.x, p.y);
+    g.stroke();
+    g.globalAlpha = alpha;
+    g.fillStyle = '#fff6e3';
+    g.beginPath(); g.arc(p.x, p.y, p.size * 0.62, 0, 7); g.fill();
+  }
+  g.restore();
+  g.globalAlpha = 1;
+}
+
 /** Checkpoint pillars of light: gold for next, teal ahead, green once passed. */
 function drawRaceCheckpoints(g, state, time, view) {
   const race = state.race;
@@ -1701,6 +1812,11 @@ export function drawWorld(g, view, state, scenery, time) {
       RACE_START.y > top && RACE_START.y < bottom) {
     drawables.push({ y: RACE_START.y + 44, draw: () => drawRaceFlags(g, state, time) });
   }
+  if (NOTICE_BOARD.x > left && NOTICE_BOARD.x < right &&
+      NOTICE_BOARD.y > top && NOTICE_BOARD.y < bottom) {
+    drawables.push({ y: NOTICE_BOARD.y + 12,
+      draw: () => drawNoticeBoard(g, state, time, darkness) });
+  }
   const p = state.player;
   if (state.riding) {
     drawables.push({ y: p.y, draw: () => {
@@ -1739,6 +1855,7 @@ export function drawWorld(g, view, state, scenery, time) {
   g.restore();
   drawSkyWash(g, view, state, time, darkness);
   drawNightGlows(g, view, state, scenery, time, darkness);
+  drawFireworks(g, view, state, time);
 }
 
 /**

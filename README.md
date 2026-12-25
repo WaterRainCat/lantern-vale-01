@@ -34,9 +34,10 @@ hold their own catch: cast with Q, watch the bobber, and reel the instant the
 blossoms, star trout in the pine pond, moon eels that only bite after dark,
 and the legendary Golden Lanternfish that rises only at dusk, exactly when the
 lantern strings come on. Cook a catch at any of the four campfires (C) to mend
-hearts, refill stamina and quicken your paws, and earn the journal's fourteen
+hearts, refill stamina and quicken your paws, and earn the journal's sixteen
 vale honours — from First Cast and First Flight to Keeper of the Golden Fish,
-Keeper of the Sky, Treasure Digger and Lantern Racer — along the way.
+Keeper of the Sky, Treasure Digger, Lantern Racer and Friend of the
+Festival — along the way.
 
 **Miso the cat trots at your heels.** Your ginger companion bounds after you
 on foot, rides shotgun in the cart and peeks over the balloon basket, and her
@@ -54,6 +55,18 @@ running past the two-minute limit calls the trial off, and checkpoints only
 count when you drive through them. A clean run takes about half a minute;
 finishing pays 80 coins plus a speed bonus of up to 80 more (the full bonus
 at 28 seconds or under, fading to none by 88), with a best time to beat.
+
+**The village always has work for a keeper.** East of the plaza, the
+**📌 festival notice board** pins up six commissions, taken one at a time:
+carry Rosa's buns to Toby in the meadow, catch two fresh fish for Pip,
+scatter three shadow wisps for Oren's night watch, dig up a buried cache
+for Rosa, thread two sky rings for June, and bring the sparklers to Elder
+Maro. The active commission rides in the quest tracker with its distance,
+a 📌 pin points the way on compass, minimap and valley map, and every
+hand-in is celebrated with **fireworks** over the rooftops. Finish all six
+and the board becomes the village firework mortar — press E any time for a
+show — and once the great lantern burns again, the village launches its
+own slow fireworks at dusk and after dark.
 
 Villagers wander their home landmarks with things to say (Rosa sells festival
 buns under the lantern strings; Pip will tell you where the eels hide), shadow
@@ -76,6 +89,7 @@ libraries, no network requests.
 | E beside 🐱 Miso | Pet your companion cat — she sniffs out 💎 shards and 💰 treasure |
 | E at a 💰 mound | Dig up a buried treasure cache (clues are ? on the map) |
 | E at the 🏁 flags, in a cart | Start the cart time trial — 8 checkpoint pillars, then home (Esc or hopping out calls it off; on foot the flags just explain) |
+| E at the 📌 notice board | Take the next village commission (6 in all) — hand-ins end in 🎆 fireworks; all six done, E launches a show |
 | Q | Fish at a 🎣 bank — cast, wait for the !, reel |
 | C | Cook a caught fish at a 🔥 campfire |
 | B | Keeper's journal — fish codex and vale honours |
@@ -83,7 +97,7 @@ libraries, no network requests.
 | G | Ride / land the 🎈 festival balloon — thread the ⭕ sky rings |
 | W/S + A/D in a vehicle | Drive and steer (WASD steers the balloon) |
 | Space | Lantern flare — scatters shadow wisps |
-| M | Full valley map with landmarks, fishing banks, campfires, balloon, sky rings, ? treasure clues and 🏁 race |
+| M | Full valley map with landmarks, fishing banks, campfires, balloon, sky rings, ? treasure clues, 🏁 race and 📌 commission |
 | P / Esc | Pause (Esc calls off a running time trial) |
 | H | Help |
 | N | Mute |

@@ -18,7 +18,9 @@ import { drawQuestTracker, drawCompass, drawMinimap, drawBigMap, drawStatusBars,
 import { installInput, keys, moveAxis, wasPressed, endFrame, mouse } from './input.js';
 import { ensureAudio, playPickup, playCoin, playFanfare, playFlare, playHurt,
   playTalk, playSplash, playBite, playCatch, playCook, playMeow, playDig, playCheckpoint,
-  setEngine, toggleMute, isMuted } from './audio.js';
+  playFirework, setEngine, toggleMute, isMuted } from './audio.js';
+import { NOTICE_BOARD, NOTICE_BOARD_RADIUS, COMMISSIONS, commissionById, nextCommission,
+  acceptCommission, commissionProgress, commissionTask } from './commissions.js';
 import { TREASURES, RACE_START, RACE_CHECKPOINTS, RACE_TIMEOUT, CHECKPOINT_RADIUS,
   RACE_START_RADIUS, CLUE_RADIUS, SENSE_RADIUS, SHARD_SENSE_RADIUS,
   makeMiso, nearestUndugTreasure, raceTarget, formatRaceTime, raceReward } from './adventure.js';
@@ -64,6 +66,8 @@ function freshState() {
     balloon: makeBalloon(), flying: false, skyRings: [], flights: 0,
     miso: makeMiso(), misoPets: 0, treasuresDug: [], treasureClues: [],
     race: null, raceBest: null, racesFinished: 0,
+    commissionsDone: [], activeCommission: null,
+    fireworks: [], fireworkTimer: 4, fireworkCooldown: 0,
     hasCast: false, seenMap: false, guideRewarded: false, guideTimer: 0,
     playSeconds: 0, saveTimer: 0, prompt: '', nearPlace: 'village',
   };
@@ -134,6 +138,9 @@ function talkTo(villager) {
     persist();
     return;
   }
+  // Chapter business first (above); a commission hand-in comes next, before
+  // the villager's everyday lines.
+  if (commissionTalk(villager)) return;
   villager.lineIndex = ((villager.lineIndex || 0) + 1) % villager.lines.length;
   say(villager.lines[villager.lineIndex]);
 }
@@ -396,6 +403,140 @@ function stepRace(dt) {
     : `Checkpoint ${race.next} of 8: ${target.name}.`);
 }
 
+// ---- notice-board commissions and festival fireworks ------------------------
+const FIREWORK_COLOURS = ['#ffcf5c', '#ef7aa0', '#2ec4b6', '#a0e6ff', '#ffb347', '#cdb4db'];
+/** A burst of sparks over (x, y): a ring of falling, fading trails. */
+function launchFireworks(x, y, bursts = 3) {
+  for (let b = 0; b < bursts; b += 1) {
+    const cx = x + (Math.random() - 0.5) * 320;
+    const cy = y - 300 - Math.random() * 130;
+    const colour = FIREWORK_COLOURS[Math.floor(Math.random() * FIREWORK_COLOURS.length)];
+    for (let i = 0; i < 42; i += 1) {
+      const a = (i / 42) * Math.PI * 2 + Math.random() * 0.12;
+      const speed = 120 + Math.random() * 150;
+      state.fireworks.push({
+        x: cx, y: cy, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed - 26,
+        life: 1.5 + Math.random() * 0.9, maxLife: 2.2, colour,
+        size: 2.6 + Math.random() * 2.4,
+      });
+    }
+  }
+  // Cap the particle count so repeated celebrations never bog the frame down.
+  if (state.fireworks.length > 900) {
+    state.fireworks.splice(0, state.fireworks.length - 900);
+  }
+  playFirework();
+}
+function stepFireworks(dt) {
+  state.fireworkCooldown = Math.max(0, state.fireworkCooldown - dt);
+  state.fireworks = state.fireworks.filter((p) => (p.life -= dt) > 0);
+  for (const p of state.fireworks) {
+    p.vy += 128 * dt;              // sparks arc and fall
+    p.vx *= 1 - 0.55 * dt;         // and slow as they drift
+    p.vy *= 1 - 0.28 * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+  }
+  // Once the great lantern burns again, the village celebrates at dusk and
+  // after dark: a slow, occasional show over the plaza. Only while actually
+  // playing — never behind the title, pause, help or victory screens, where
+  // the launch (and its sound) would fire unseen. Existing sparks still
+  // finish falling above; the timer simply holds until play resumes.
+  if (state.screen === 'play' && state.chapter >= 6 && darknessAt(state.dayPhase) > 0.24) {
+    state.fireworkTimer -= dt;
+    if (state.fireworkTimer <= 0) {
+      state.fireworkTimer = 6.5 + Math.random() * 4;
+      launchFireworks(700, 1520, 2);
+    }
+  }
+}
+
+function completeCommission(commission) {
+  state.activeCommission = null;
+  if (!state.commissionsDone.includes(commission.id)) {
+    state.commissionsDone.push(commission.id);
+  }
+  state.coins += commission.reward;
+  const done = state.commissionsDone.length;
+  const allDone = done >= COMMISSIONS.length;
+  playFanfare();
+  state.catchCard = {
+    icon: commission.icon, life: 4.2,
+    title: `Commission done: ${commission.title}`,
+    sub: allDone
+      ? `+${commission.reward} 🪙 · all 6 commissions — the board launches fireworks now (E)`
+      : `+${commission.reward} 🪙 · commissions ${done}/6 · next note on the 📌 board`,
+  };
+  floater(state.player.x, state.player.y - 130,
+    `${commission.icon} +${commission.reward} 🪙`);
+  launchFireworks(state.player.x, state.player.y, allDone ? 8 : 3);
+  announce(`Commission complete: ${commission.title}. You earn ${commission.reward} coins. ` +
+    `${done} of 6 commissions done.`);
+  checkAchievements();
+  persist();
+}
+
+/** E at the notice board: take the next note, report back, or celebrate. */
+function useNoticeBoard() {
+  const progress = commissionProgress(state);
+  if (progress) {
+    const { commission, done, goal, ready } = progress;
+    if (!commission.recipient && ready) { completeCommission(commission); return; }
+    state.dialogue = { name: '📌 Festival Notice Board',
+      // Dialogue lines do not wrap, so the reminder stays one short line:
+      // the task itself, with the count tacked on.
+      line: commission.counter && !ready
+        ? `${commissionTask(commission, goal)} (${done}/${goal} so far).`
+        : `${commissionTask(commission, goal)}.` };
+    return;
+  }
+  const next = nextCommission(state);
+  if (!next) {
+    // Every commission done: the board becomes the village firework mortar.
+    if (state.fireworkCooldown > 0) return;
+    state.fireworkCooldown = 2.5;
+    launchFireworks(NOTICE_BOARD.x, NOTICE_BOARD.y, 6);
+    banner('🎆', 'Festival fireworks!', 'Every commission done — the vale celebrates');
+    announce('You launch the festival fireworks over Lantern Village.');
+    return;
+  }
+  state.activeCommission = acceptCommission(state, next);
+  playTalk();
+  const accepted = commissionProgress(state);
+  // Wording follows the accepted (possibly capped) goal, not the nominal
+  // board text, so the card agrees with the tracker from the first minute.
+  const task = commissionTask(next, accepted.goal);
+  state.catchCard = {
+    icon: '📌', life: 4.4,
+    title: `Commission: ${next.title}`,
+    sub: `${task} · +${next.reward} 🪙 on hand-in`,
+  };
+  if (next.counter && accepted.goal === 0) {
+    banner('📌', 'Already done!', 'Report back to the board to tick it off');
+  }
+  announce(`You take the commission "${next.title}": ${task}. ` +
+    `It pays ${next.reward} coins.`);
+  persist();
+}
+
+/**
+ * Talking to a commission's recipient hands it in (or reminds you what is
+ * still missing). Returns true when the commission owned the conversation,
+ * so the villager's rotating lines stay out of the way.
+ */
+function commissionTalk(villager) {
+  const progress = commissionProgress(state);
+  if (!progress || progress.commission.recipient !== villager.id) return false;
+  const { commission, done, goal, ready } = progress;
+  if (ready) {
+    state.dialogue = { name: villager.name, line: commission.thanks };
+    completeCommission(commission);
+  } else {
+    state.dialogue = { name: villager.name,
+      line: `${commissionTask(commission, goal)} (${done}/${goal} so far).` };
+  }
+  return true;
+}
+
 /**
  * Miso trots after the keeper with a springy follow, rides along in the cart
  * and balloon, and her nose does the treasure hunting: a clue lands on the
@@ -513,12 +654,28 @@ function nearestInteract() {
             act: () => startRace() };
     }
   }
+  {
+    const d = distance(p.x, p.y, NOTICE_BOARD.x, NOTICE_BOARD.y);
+    if (d < NOTICE_BOARD_RADIUS && (!best || d < best.d)) {
+      const progress = commissionProgress(state);
+      const next = nextCommission(state);
+      const label = progress
+        ? (!progress.commission.recipient && progress.ready
+          ? `E · 📌 Hand in: ${progress.commission.title}`
+          : `E · 📌 Notice board — ${progress.commission.title}`)
+        : next
+          ? `E · 📌 Take commission: ${next.title} (+${next.reward} 🪙)`
+          : 'E · 🎆 Launch festival fireworks';
+      best = { d, kind: 'board', label, act: () => useNoticeBoard() };
+    }
+  }
   // Petting Miso is the fallback E: she follows close, so her score carries
-  // a penalty — and a campfire, shrine, treasure mound or the race flags in
-  // range always win the key outright, however close she is sitting.
+  // a penalty — and a campfire, shrine, treasure mound, the race flags or
+  // the notice board in range always win the key outright, however close
+  // she is sitting.
   const misoD = distance(p.x, p.y, state.miso.x, state.miso.y);
   const keyPriority = best &&
-    ['campfire', 'shrine', 'race', 'treasure'].includes(best.kind);
+    ['campfire', 'shrine', 'race', 'treasure', 'board'].includes(best.kind);
   if (misoD < 104 && !keyPriority && (!best || misoD + 110 < best.d)) {
     best = { d: misoD + 110, kind: 'miso', label: 'E · Pet Miso 🐱', act: () => petMiso() };
   }
@@ -773,7 +930,22 @@ function startJourney(continueSave) {
         ? [...new Set(saved.treasureClues.filter((id) => TREASURES.some((t) => t.id === id)))] : [],
       raceBest: Number.isFinite(saved.raceBest) ? saved.raceBest : null,
       racesFinished: saved.racesFinished ?? 0,
+      // Notice-board commissions default cleanly for older saves, and a
+      // hand-edited or stale active commission is dropped, never trusted.
+      commissionsDone: Array.isArray(saved.commissionsDone)
+        ? [...new Set(saved.commissionsDone.filter((id) => commissionById(id)))] : [],
+      activeCommission: null,
     });
+    if (saved.activeCommission && commissionById(saved.activeCommission.id) &&
+        !state.commissionsDone.includes(saved.activeCommission.id)) {
+      state.activeCommission = {
+        id: saved.activeCommission.id,
+        baseline: Number.isFinite(saved.activeCommission.baseline)
+          ? saved.activeCommission.baseline : 0,
+        goal: Number.isFinite(saved.activeCommission.goal)
+          ? Math.max(0, saved.activeCommission.goal) : 0,
+      };
+    }
     state.balloon.x = clamp(saved.balloonX ?? BALLOON_DOCK.x, 90, WORLD.width - 90);
     state.balloon.y = clamp(saved.balloonY ?? BALLOON_DOCK.y, 90, WORLD.height - 90);
     state.guideTimer = state.guideRewarded ? 0 : 120;
@@ -844,6 +1016,8 @@ function update(dt, time) {
   if (state.catchCard && !shot) state.catchCard.life -= dt;
   state.floaters = state.floaters.filter((f) => (f.life -= dt) > 0);
   for (const f of state.floaters) f.y -= 42 * dt;
+  // Screenshot scenes hold their staged fireworks frozen, like everything else.
+  if (!shot) stepFireworks(dt);
   state.flash = Math.max(0, state.flash - dt);
   if (state.screen === 'title') {
     // A slow scenic pan over the village and lake behind the title.

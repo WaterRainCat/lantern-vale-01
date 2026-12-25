@@ -7,6 +7,7 @@ import { FISH_SPECIES, FISHING_SPOTS, CAMPFIRES, ACHIEVEMENTS, speciesKnown, BIT
 import { terrainCanvas, mapCanvas } from './render.js';
 import { BALLOON_DOCK, BOARD_RADIUS, SKY_RINGS, nearestSkyRing } from './balloon.js';
 import { TREASURES, RACE_START, RACE_CHECKPOINTS, raceTarget, formatRaceTime } from './adventure.js';
+import { NOTICE_BOARD, commissionLine, commissionTarget } from './commissions.js';
 import { clamp } from './random.js';
 
 export function panel(g, x, y, w, h, r = 16) {
@@ -43,7 +44,10 @@ export function drawQuestTracker(g, state, width) {
   const chapter = CHAPTERS[state.chapter];
   const narrow = width < NARROW_HUD;
   const w = narrow ? TRACKER_NARROW_W : 424;
-  panel(g, 18, 18, w, 122);
+  // An active commission gets its own line, so the panel grows a row —
+  // the guide card below starts at 188 and still clears it.
+  const commission = commissionLine(state);
+  panel(g, 18, 18, w, commission ? 150 : 122);
   const shortTitle = chapter ? chapter.title.split('· ')[1] : 'Free Roam';
   const target = objectiveTarget(state);
   const dist = target
@@ -109,12 +113,21 @@ export function drawQuestTracker(g, state, width) {
       ? `✦ Nearby: 🎈 balloon (G) · 🐱 Miso · 💰 treasure ${state.treasuresDug.length}/10 · 🏁 race`
       : `✦ Nearby: 🎈 balloon ${dockD} m · 🐱 Miso · 💰 treasure ${state.treasuresDug.length}/10 · 🏁 race`;
   }
+  if (commission) {
+    let commissionSize = narrow ? 13.5 : 15;
+    g.font = `bold ${commissionSize}px ${FONT}`;
+    const commissionW = measuredWidth(g, commission, commissionSize, true);
+    if (commissionW > w - 40) {
+      commissionSize = Math.max(11, commissionSize * (w - 40) / commissionW);
+    }
+    text(g, commission, 38, 126, commissionSize, '#ffd166', 'left', true);
+  }
   let nearbySize = narrow ? 13.5 : 15;
   g.font = `bold ${nearbySize}px ${FONT}`;
   if (g.measureText(nearby).width > w - 40) {
     nearbySize = Math.max(11, nearbySize * (w - 40) / g.measureText(nearby).width);
   }
-  text(g, nearby, 38, 128, nearbySize, '#a0e6ff', 'left', true);
+  text(g, nearby, 38, commission ? 152 : 128, nearbySize, '#a0e6ff', 'left', true);
 }
 
 /**
@@ -181,6 +194,14 @@ export function drawCompass(g, state, width) {
     while (rel < -Math.PI) rel += Math.PI * 2;
     const x = cx + clamp(rel, -1.15, 1.15) * spread;
     text(g, '⭐', x, 44, narrow ? 16 : 18, COLOURS.gold, 'center');
+  }
+  const pin = commissionTarget(state);
+  if (pin) {
+    let rel = Math.atan2(pin.y - state.player.y, pin.x - state.player.x) - heading;
+    while (rel > Math.PI) rel -= Math.PI * 2;
+    while (rel < -Math.PI) rel += Math.PI * 2;
+    const x = cx + clamp(rel, -1.15, 1.15) * spread;
+    text(g, '📌', x, 44, narrow ? 14 : 16, COLOURS.gold, 'center');
   }
 }
 
@@ -291,6 +312,16 @@ function drawMapContents(g, state, x, y, w, h, labels) {
     // The flags and the sakura/harbour checkpoints land on their landmark
     // label pills at true scale, so those markers step aside a little.
     text(g, '🏁', x + RACE_START.x * sx - 38, y + RACE_START.y * sy + 18, 20, '#fff6e3', 'center');
+    // The notice board, and a pulsing pin on the active commission's target
+    // (nudged clear of the village label pill when it points at the board).
+    text(g, '📌', x + NOTICE_BOARD.x * sx + 30, y + NOTICE_BOARD.y * sy + 4, 19, '#fff6e3', 'center');
+    const pinTarget = commissionTarget(state);
+    if (pinTarget && Math.hypot(pinTarget.x - NOTICE_BOARD.x, pinTarget.y - NOTICE_BOARD.y) > 60) {
+      const mx = x + pinTarget.x * sx, my = y + pinTarget.y * sy;
+      g.strokeStyle = '#ffbe2e'; g.lineWidth = 2.6;
+      g.beginPath(); g.arc(mx, my, 13, 0, 7); g.stroke();
+      text(g, '📌', mx, my + 7, 19, '#fff6e3', 'center');
+    }
     if (state.race) {
       const checkpointNudge = { 5: [24, 20], 6: [-6, -32], 7: [-26, 22] };
       RACE_CHECKPOINTS.forEach((cp, i) => {
@@ -382,6 +413,14 @@ export function drawMinimap(g, state, width) {
     const cl = d > r - 18 ? (r - 18) / d : 1;
     text(g, '🏁', cx + (mx - cx) * cl, cy + (my - cy) * cl + 7, 18, '#ffcf5c', 'center');
   }
+  const pin = commissionTarget(state);
+  if (pin) {
+    const mx = cx + (pin.x - state.player.x) * scale;
+    const my = cy + (pin.y - state.player.y) * scale;
+    const d = Math.hypot(mx - cx, my - cy);
+    const cl = d > r - 18 ? (r - 18) / d : 1;
+    text(g, '📌', cx + (mx - cx) * cl, cy + (my - cy) * cl + 7, 17, '#ffd166', 'center');
+  }
   const target = objectiveTarget(state);
   if (target) {
     const mx = cx + (target[0] - state.player.x) * scale;
@@ -409,7 +448,7 @@ export function drawMinimap(g, state, width) {
 
 export function drawBigMap(g, state, width, height) {
   g.fillStyle = 'rgba(16,24,38,0.88)'; g.fillRect(0, 0, width, height);
-  const legend = '⭐ quest   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire   ·   🎈 balloon   ·   ⭕ ring   ·   ? treasure clue   ·   🏁 race   ·   ➤ you   M / Esc';
+  const legend = '⭐ quest   ·   📌 commission   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire   ·   🎈 balloon   ·   ⭕ ring   ·   ? treasure clue   ·   🏁 race   ·   ➤ you   M / Esc';
   g.font = `16.5px ${FONT}`;
   const legendW = g.measureText(legend).width;
   // The one-line legend is wider than the panel on small windows (it spilled
@@ -430,8 +469,8 @@ export function drawBigMap(g, state, width, height) {
   g.beginPath(); g.roundRect(x, y, w, h, 12); g.stroke();
   if (twoLine) {
     const legendLines = [
-      '⭐ quest   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire   ·   ? treasure clue',
-      '🎈 balloon   ·   ⭕ sky ring   ·   🏁 race flags   ·   ➤ you      M / Esc to close',
+      '⭐ quest   ·   📌 commission   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire',
+      '🎈 balloon   ·   ⭕ sky ring   ·   ? treasure clue   ·   🏁 race   ·   ➤ you   M / Esc',
     ];
     legendLines.forEach((line, i) => {
       let size = 16.5;
@@ -477,7 +516,7 @@ export function drawControlsHint(g, state, width, height) {
          : state.riding.kind === 'cart' ? 'W/S drive · A/D steer · F out · E race at 🏁'
          : 'W/S sail · A/D steer · F get out']
     : ['WASD move · Shift sprint · Space flare',
-       'E talk/pet 🐱/dig 💰 · Q fish · G 🎈 · B journal · M map'];
+       'E talk/pet/dig · 📌 board · Q fish · G 🎈 · B · M'];
   panel(g, width - 348, height - 92, 330, 74);
   lines.forEach((l, i) => {
     // Fit inside the panel with a real margin (330 wide, text capped at
@@ -628,7 +667,7 @@ export function drawJournal(g, state, width, height) {
   text(g, '📖  The Keeper’s Journal', w / 2, y + 48, 30, COLOURS.gold, 'center', true);
   text(g, `🎣 ${state.fishTotal} caught · 📖 ${speciesKnown(state)}/8 species · ` +
     `⭕ rings ${state.skyRings.length}/12 · 💰 treasure ${state.treasuresDug.length}/10 · ` +
-    `🏁 best ${formatRaceTime(state.raceBest)} · 🐱 Miso petted ×${state.misoPets}`,
+    `📌 commissions ${state.commissionsDone.length}/6 · 🏁 best ${formatRaceTime(state.raceBest)}`,
     w / 2, y + 80, 16, COLOURS.paper, 'center');
   // Fish codex: two columns of four.
   text(g, 'Fish of the Vale', x + 40, y + 122, 20, COLOURS.gold, 'left', true);
@@ -648,8 +687,10 @@ export function drawJournal(g, state, width, height) {
   // Achievements.
   const ax = x + 592;
   text(g, 'Vale Honours', ax, y + 122, 20, COLOURS.gold, 'left', true);
+  // Sixteen honours share the column the fourteen used to fill.
+  const honourStep = Math.min(32.5, 448 / ACHIEVEMENTS.length);
   ACHIEVEMENTS.forEach((a, i) => {
-    const cy = y + 140 + i * 32.5;
+    const cy = y + 140 + i * honourStep;
     const done = state.achievements.includes(a.id);
     text(g, done ? '✅' : a.icon, ax + 14, cy, 15.5, COLOURS.paper, 'center');
     text(g, a.name, ax + 40, cy - 3, 14.5,
@@ -663,7 +704,7 @@ export function drawJournal(g, state, width, height) {
     text(g, detail, ax + 40, cy + 12, detailSize,
       'rgba(255,246,227,0.75)', 'left');
   });
-  text(g, '🐱 Miso sniffs out 💰 treasure (? on M) · 🏁 cart trial at the plaza flags · B / Esc to close',
+  text(g, '🐱 Miso sniffs out 💰 treasure · 📌 commissions on the village board · 🏁 cart trial · B / Esc',
     w / 2, y + h - 24, 16, 'rgba(255,246,227,0.85)', 'center');
   g.restore();
 }
@@ -717,7 +758,7 @@ export function drawTitle(g, width, height, hasSave, mouse, time) {
   text(g, sub2, width / 2, top + 154 * k, fitSize(sub2, 17.5 * k, false), COLOURS.paper, 'center');
   // Feature chips: the whole game's contents at a glance, before Begin.
   const chips = ['📜 6 quest chapters', '🎈 balloon + 12 sky rings', '🎣 8 fish to journal',
-    '🐱 Miso + 10 treasures', '🏁 cart time trial', '🌙 day & night'];
+    '🐱 Miso + 10 treasures', '🏁 cart time trial', '📌 commissions + 🎆 fireworks'];
   g.font = `bold 15px ${FONT}`;
   const chipWs = chips.map((c) => g.measureText(c).width + 30);
   const chipsTotal = chipWs.reduce((a, b) => a + b, 0) + (chips.length - 1) * 10;
@@ -770,6 +811,7 @@ export function drawHelp(g, width, height, mouse) {
     ['E', 'Talk, light shrines, hand in quests, cook at 🔥'],
     ['E beside 🐱 Miso', 'Pet your companion cat — she sniffs out 💎 shards & 💰 treasure'],
     ['E at a 💰 mound / 🏁 flags', 'Dig up treasure / start the trial from a cart (hopping out cancels)'],
+    ['E at the 📌 notice board', 'Take a village commission — finish all 6 for 🎆 fireworks'],
     ['F', 'Get in / out of the lantern cart or the firefly boat'],
     ['G', 'Ride / land the 🎈 festival balloon — thread the ⭕ sky rings'],
     ['W S + A D in a vehicle', 'Drive and steer; roads are faster than grass'],
@@ -777,12 +819,12 @@ export function drawHelp(g, width, height, mouse) {
     ['Q', 'Fish at a 🎣 bank: cast, wait for the !, press Q to reel'],
     ['C', 'Cook a fish at a 🔥 campfire — heals, quickens paws'],
     ['B', 'Keeper’s journal: fish codex and vale honours'],
-    ['M', 'Full valley map: landmarks, 🎣 banks, 🔥 fires, 🎈, ⭕, ? treasure, 🏁'],
+    ['M', 'Full valley map: landmarks, 🎣 banks, 🔥 fires, 🎈, ⭕, ? treasure, 🏁, 📌'],
     ['P / Esc', 'Pause (Esc calls off a running time trial)        H  this help        N  mute'],
     ['Mouse', 'Menus and dialogue'],
   ];
   rows.forEach(([key, what], i) => {
-    const y = 94 + i * 27.5;
+    const y = 92 + i * 25.5;
     // Both columns fit with the emoji safety allowance and a margin inside
     // the 840-wide panel (the M row's emoji line used to run past its edge).
     let keySize = 16.5;
@@ -794,7 +836,7 @@ export function drawHelp(g, width, height, mouse) {
     if (whatW > 448) whatSize = Math.max(12.5, whatSize * 448 / whatW);
     text(g, what, 328, y, whatSize);
   });
-  const footer = 'Relight the shrines, follow Miso to buried treasure, beat your cart-trial best — the Golden Lanternfish rises at dusk.';
+  const footer = 'Relight the shrines, run the board’s commissions, beat your cart-trial best — the Golden Lanternfish rises at dusk.';
   let footerSize = 15.5;
   g.font = `${footerSize}px ${FONT}`;
   if (g.measureText(footer).width > 780) {
@@ -849,9 +891,10 @@ export function drawVictory(g, state, width, height, mouse, time) {
     `🗺️  Landmarks discovered: ${state.discovered.length} / ${LANDMARKS.length}`,
     `⭕  Sky rings threaded: ${state.skyRings.length} / 12`,
     `💰  Treasure dug up: ${state.treasuresDug.length} / 10   ·   🏁  Cart trial best: ${formatRaceTime(state.raceBest)}`,
+    `📌  Notice-board commissions: ${state.commissionsDone.length} / 6`,
     `⏱️  Journey time: ${mins}m ${String(secs).padStart(2, '0')}s`,
   ];
-  stats.forEach((s, i) => text(g, s, width / 2, height / 2 - 30 + i * 30, 18.5, COLOURS.paper, 'center', true));
+  stats.forEach((s, i) => text(g, s, width / 2, height / 2 - 34 + i * 27, 18.5, COLOURS.paper, 'center', true));
   const buttons = [];
   const bw = 360, bx = width / 2 - bw / 2;
   let by = height / 2 + 168;

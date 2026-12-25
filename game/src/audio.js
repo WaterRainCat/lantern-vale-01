@@ -80,6 +80,12 @@ export function playCheckpoint(last = false) {
   tone(last ? 1046 : 880, 0, 0.16, 'square', 0.055);
   tone(last ? 1568 : 1175, 0.08, 0.3, 'square', 0.055);
 }
+// A firework: a rising whistle, then a soft crackle of falling sparks.
+export function playFirework() {
+  sweep(700, 1900, 0, 0.32, 'sine', 0.05);
+  [1568, 1318, 1046, 880].forEach((f, i) => tone(f, 0.34 + i * 0.09, 0.3, 'triangle', 0.07));
+  sweep(1200, 300, 0.36, 0.5, 'sawtooth', 0.025);
+}
 export function setEngine(speedRatio, riding) {
   if (!ctx || !engine) return;
   engine.frequency.value = 52 + Math.abs(speedRatio) * 95;

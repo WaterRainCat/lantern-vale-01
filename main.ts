@@ -7,7 +7,9 @@
 // sky rings to thread), with a six-chapter quest, a road network with a gold route, a
 // minimap and full map, villagers, wisps and a day-night cycle, plus fishing at six banks
 // (eight species, dusk and night rarities), campfire cooking, a keeper's journal of fish
-// and eleven honours, and a first-steps checklist for new keepers.
+// and sixteen honours, a first-steps checklist for new keepers, Miso the
+// companion cat sniffing out ten buried treasure caches, a lantern-cart time
+// trial, and six notice-board commissions whose hand-ins end in fireworks.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:

@@ -120,4 +120,10 @@ export const ACHIEVEMENTS = [
   { id: 'lantern-racer', icon: '🏁', name: 'Lantern Racer', reward: 100,
     detail: 'Finish the cart time trial at the plaza flags',
     check: (s) => (s.racesFinished || 0) >= 1 },
+  { id: 'good-neighbour', icon: '📌', name: 'Good Neighbour', reward: 90,
+    detail: 'Finish 3 notice-board commissions in the village',
+    check: (s) => (s.commissionsDone?.length || 0) >= 3 },
+  { id: 'festival-friend', icon: '🎆', name: 'Friend of the Festival', reward: 200,
+    detail: 'Finish all 6 notice-board commissions',
+    check: (s) => (s.commissionsDone?.length || 0) >= 6 },
 ];

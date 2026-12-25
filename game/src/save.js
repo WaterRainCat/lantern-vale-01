@@ -19,6 +19,7 @@ export function saveGame(state) {
       treasuresDug: state.treasuresDug, treasureClues: state.treasureClues,
       raceBest: state.raceBest, racesFinished: state.racesFinished,
       misoPets: state.misoPets,
+      commissionsDone: state.commissionsDone, activeCommission: state.activeCommission,
     }));
   } catch { /* storage unavailable: the journey simply is not kept */ }
 }

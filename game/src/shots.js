@@ -1,9 +1,23 @@
 // Screenshot scenes behind ?shot=cover|drive|map|night. Each one puts the real
 // game into a moment a player genuinely reaches — golden hour in the festival
-// village with Miso, the time-trial flags and a treasure clue, racing the
-// lantern-strung lake bridge at dusk, reading the valley map, and night
-// fishing off the harbour dock under a lit shrine — so the screenshots show
-// the game itself, HUD and all.
+// village with Miso, the notice board and a treasure clue, racing the
+// lantern-strung lake bridge at dusk under early fireworks, reading the
+// valley map, and night fishing off the harbour dock under a lit shrine and
+// a firework burst — so the screenshots show the game itself, HUD and all.
+// A frozen firework burst for the staged scenes: the same ring of sparks
+// launchFireworks makes, laid out deterministically so captures match.
+function stageBurst(state, cx, cy, colour, radius) {
+  for (let i = 0; i < 44; i += 1) {
+    const a = (i / 44) * Math.PI * 2;
+    const r = radius * (0.72 + ((i * 37) % 10) / 34);
+    state.fireworks.push({
+      x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.82,
+      vx: Math.cos(a) * 170, vy: Math.sin(a) * 150,
+      life: 1.9, maxLife: 2.2, colour, size: 3.4,
+    });
+  }
+}
+
 export function stageShot(name, state) {
   state.screen = 'play';
   state.coins = 260; state.shards = 9; state.hearts = 5;
@@ -16,6 +30,10 @@ export function stageShot(name, state) {
   state.treasureClues = ['treasure-pinewood', 'treasure-windmill', 'treasure-village',
     'treasure-meadow', 'treasure-sakura', 'treasure-harbour'];
   state.raceBest = 34.2; state.racesFinished = 2;
+  // Two commissions done, the third (Wisp Watch) under way at 1/3 — the
+  // tracker line, the board's ticked notes and the 📌 markers all show it.
+  state.commissionsDone = ['buns-for-toby', 'fresh-catch-pip'];
+  state.activeCommission = { id: 'wisp-watch-oren', baseline: 3, goal: 3 };
   state.skyRings = ['ring-village', 'ring-pinewood', 'ring-northwood'];
   state.flights = 2; state.hasCast = true; state.seenMap = true;
   state.guideTimer = 0; state.guideRewarded = true;
@@ -63,6 +81,8 @@ export function stageShot(name, state) {
     state.dayPhase = 0.466; state.zoom = 0.94; state.nearPlace = 'lighthouse';
     state.weather = 'clear';
     state.banner = null; // the race HUD clock is the headline mid-trial
+    stageBurst(state, 2090, 700, '#ef7aa0', 142);
+    stageBurst(state, 2405, 648, '#ffcf5c', 108);
     state.camX = 1935; state.camY = 928;
   } else if (name === 'map') {
     state.chapter = 4; state.shrinesLit = ['sakura'];
@@ -95,6 +115,8 @@ export function stageShot(name, state) {
       if (i < 3) { w.alive = true; w.stun = 9999; w.x = [2380, 2460, 2320][i]; w.y = [2050, 2210, 2370][i]; }
       else w.alive = false;
     });
+    stageBurst(state, 2335, 2055, '#ffcf5c', 132);
+    stageBurst(state, 1715, 2045, '#2ec4b6', 102);
     // camY sits at the world-edge clamp for this zoom, so the dock and the
     // bobber both stay in frame above the bite meter.
     state.camX = 2044; state.camY = 2167;
@@ -118,12 +140,13 @@ export function stageShot(name, state) {
     const elder = villager('elder'); elder.x = 604; elder.y = 1548; elder.facing = 1;
     const rosa = villager('rosa'); rosa.x = 478; rosa.y = 1588; rosa.facing = 1;
     const sana = villager('sana'); sana.x = 598; sana.y = 1784; sana.facing = 1;
-    const toby = villager('toby'); toby.x = 940; toby.y = 1472; toby.facing = -1;
+    const toby = villager('toby'); toby.x = 990; toby.y = 1668; toby.facing = -1;
     const miller = villager('miller'); miller.x = 1180; miller.y = 2180;
     state.dayPhase = 0.46; state.weather = 'petals';
     state.banner = { icon: '🐱', title: 'LANTERN VALE',
-      sub: 'Miso at your heels · treasure to dig · a cart trial to beat', life: 999 };
-    state.camX = 800; state.camY = 1480;
+      sub: 'Miso at your heels · 📌 commissions · 🎆 fireworks at dusk', life: 999 };
+    // camY sits a little north so the notice board's sign clears the banner.
+    state.camX = 800; state.camY = 1438;
   }
   // Villagers hold their staged spots instead of wandering mid-screenshot.
   for (const v of state.villagers) {
