@@ -1,5 +1,6 @@
-// Progress lives in localStorage: chapter, coins, shards, lit shrines and where
-// you left off, so Continue picks the journey up where you stopped.
+// Progress lives in localStorage: chapter, coins, shards, lit shrines, the
+// fish in your bag and journal, achievements and where you left off, so
+// Continue picks the journey up where you stopped.
 import { SAVE_KEY } from './config.js';
 
 export function saveGame(state) {
@@ -9,6 +10,9 @@ export function saveGame(state) {
       fireflies: state.fireflies, gears: state.gears, shrinesLit: state.shrinesLit,
       discovered: state.discovered, x: Math.round(state.player.x), y: Math.round(state.player.y),
       playSeconds: Math.round(state.playSeconds),
+      fishBag: state.fishBag, fishCodex: state.fishCodex, fishTotal: state.fishTotal,
+      mealsCooked: state.mealsCooked, wispsScattered: state.wispsScattered,
+      achievements: state.achievements, hearts: state.hearts,
     }));
   } catch { /* storage unavailable: the journey simply is not kept */ }
 }

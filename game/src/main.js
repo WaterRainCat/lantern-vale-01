@@ -8,12 +8,14 @@ import { buildScenery, collideWorld, findRoute, nearestRoadDistance, inLake } fr
 import { CHAPTERS, SHRINES, FIREFLY_SPOTS, GEAR_SPOTS, SHARD_SPOTS, objectiveTarget } from './quests.js';
 import { VILLAGERS, makeVehicles, makeWisps, stepEntities } from './entities.js';
 import { buildTerrain, drawWorld, darknessAt, landmarkNameAt } from './render.js';
+import { FISHING_SPOTS, CAMPFIRES, ACHIEVEMENTS, rollFish, speciesById, speciesKnown, BITE_WINDOW } from './fishing.js';
 import { drawQuestTracker, drawCompass, drawMinimap, drawBigMap, drawStatusBars,
   drawControlsHint, drawPrompt, drawDialogue, drawBanner, drawTitle, drawHelp,
-  drawPause, drawVictory, hitButton } from './hud.js';
+  drawPause, drawVictory, drawJournal, drawCatchCard, drawFishingMeter, hitButton } from './hud.js';
 import { installInput, keys, moveAxis, wasPressed, endFrame, mouse } from './input.js';
 import { ensureAudio, playPickup, playCoin, playFanfare, playFlare, playHurt,
-  playTalk, setEngine, toggleMute, isMuted } from './audio.js';
+  playTalk, playSplash, playBite, playCatch, playCook,
+  setEngine, toggleMute, isMuted } from './audio.js';
 import { saveGame, loadGame, clearSave } from './save.js';
 import { stageShot } from './shots.js';
 import { clamp, distance } from './random.js';
@@ -35,7 +37,7 @@ buildTerrain(scenery);
 
 function freshState() {
   return {
-    screen: 'title', helpFrom: 'title', mapOpen: false,
+    screen: 'title', helpFrom: 'title', mapOpen: false, journalOpen: false,
     player: { x: 615, y: 1590, angle: -Math.PI / 2, facing: 1, moving: false },
     riding: null, vehicles: makeVehicles(),
     villagers: VILLAGERS.map((v) => ({ ...v })),
@@ -51,6 +53,8 @@ function freshState() {
     camX: 700, camY: 1520, zoom: 0.95, route: null, routeTimer: 0,
     dialogue: null, banner: null, floaters: [], events: [],
     flareTimer: 0, flareCooldown: 0, hurtCooldown: 0, flash: 0,
+    fishBag: [], fishCodex: {}, fishTotal: 0, mealsCooked: 0, mealBuff: 0,
+    wispsScattered: 0, achievements: [], fishing: null, catchCard: null,
     playSeconds: 0, saveTimer: 0, prompt: '', nearPlace: 'village',
   };
 }
@@ -128,27 +132,159 @@ function lightShrine(shrine) {
   persist();
 }
 
+// ---- fishing, cooking and the journal ---------------------------------------
+function duskAt(dayPhase) {
+  // Dusk only (dayPhase 0.5), not dawn: the Golden Lanternfish "only rises
+  // at dusk", so the band is centred on sunset with the same width the old
+  // |sin| formula gave it — but dawn (0) now scores 0 instead of 1.
+  const away = Math.min(Math.abs(dayPhase - 0.5), 1 - Math.abs(dayPhase - 0.5));
+  return clamp(1 - away * Math.PI * 2 * 2.4, 0, 1);
+}
+function checkAchievements() {
+  if (shot) return;
+  for (const honour of ACHIEVEMENTS) {
+    if (state.achievements.includes(honour.id) || !honour.check(state)) continue;
+    state.achievements.push(honour.id);
+    state.coins += honour.reward;
+    banner(honour.icon, `Honour: ${honour.name}`, `${honour.detail} · +${honour.reward} 🪙`);
+    playFanfare();
+    persist();
+  }
+}
+function nearestFishingSpot() {
+  let best = null;
+  for (const spot of FISHING_SPOTS) {
+    const d = distance(state.player.x, state.player.y, spot.x, spot.y);
+    if (d < 128 && (!best || d < best.d)) best = { spot, d };
+  }
+  return best?.spot || null;
+}
+function nearestCampfire() {
+  let best = null;
+  for (const fire of CAMPFIRES) {
+    const d = distance(state.player.x, state.player.y, fire.x, fire.y);
+    if (d < 118 && (!best || d < best.d)) best = { fire, d };
+  }
+  return best?.fire || null;
+}
+function castWait() {
+  const eager = duskAt(state.dayPhase) > 0.4 || darknessAt(state.dayPhase) > 0.42;
+  return (1.7 + Math.random() * 2.6) * (eager ? 0.72 : 1);
+}
+function startFishing(spot) {
+  state.fishing = { spotId: spot.id, spotName: spot.name, phase: 'waiting', timer: castWait() };
+  state.player.facing = spot.castX >= state.player.x ? 1 : -1;
+  state.player.angle = Math.atan2(spot.castY - state.player.y, spot.castX - state.player.x);
+  playSplash();
+  announce(`You cast your line at ${spot.name}. Press Q when a fish bites.`);
+}
+function landFish(spot) {
+  const species = rollFish(spot, darknessAt(state.dayPhase), duskAt(state.dayPhase));
+  const isNew = !(state.fishCodex[species.id] > 0);
+  state.fishCodex[species.id] = (state.fishCodex[species.id] || 0) + 1;
+  state.fishBag.push(species.id);
+  state.fishTotal += 1;
+  state.coins += species.value;
+  state.catchCard = {
+    icon: species.icon, life: 3.6,
+    title: `${isNew ? 'New species! ' : ''}${species.name}`,
+    sub: `${species.rarity} · +${species.value} 🪙 bounty · journal ${speciesKnown(state)}/8 · cook at 🔥`,
+  };
+  floater(spot.castX, spot.castY - 70, `${species.icon} ${species.name}!`);
+  playCatch();
+  announce(`You caught a ${species.name}. It is in your bag; cook it at a campfire.`);
+  checkAchievements();
+  persist();
+}
+function reelIn() {
+  const spot = FISHING_SPOTS.find((s) => s.id === state.fishing.spotId);
+  const phase = state.fishing.phase;
+  state.fishing = null;
+  if (phase === 'bite' && spot) landFish(spot);
+  else {
+    playSplash();
+    floater(state.player.x, state.player.y - 110, '🎣 Reeled in — nothing yet');
+  }
+}
+function stepFishing(dt) {
+  if (!state.fishing || shot) return;
+  const [ax, ay] = moveAxis();
+  if (ax || ay) { // walking away reels the line in
+    state.fishing = null;
+    floater(state.player.x, state.player.y - 110, '🎣 Line reeled in');
+    return;
+  }
+  state.fishing.timer -= dt;
+  if (state.fishing.timer > 0) return;
+  if (state.fishing.phase === 'waiting') {
+    state.fishing.phase = 'bite';
+    state.fishing.timer = BITE_WINDOW;
+    playBite();
+    announce('A bite! Press Q to reel it in.');
+  } else {
+    // It slipped the hook — the cast stays out for another try.
+    const spot = FISHING_SPOTS.find((s) => s.id === state.fishing.spotId);
+    if (spot) floater(spot.castX, spot.castY - 64, '💦 It slipped away…');
+    playSplash();
+    state.fishing.phase = 'waiting';
+    state.fishing.timer = castWait();
+  }
+}
+function cookMeal(fire) {
+  if (!state.fishBag.length) {
+    state.dialogue = { name: fire.name,
+      line: 'A warm campfire and an empty bag. Cast a line at a 🎣 bank first (Q).' };
+    return;
+  }
+  const species = speciesById(state.fishBag.shift());
+  state.mealsCooked += 1;
+  state.hearts = Math.min(5, state.hearts + 2);
+  state.stamina = 1;
+  state.mealBuff = 45;
+  state.catchCard = {
+    icon: '🍲', life: 3.6,
+    title: `Cooked ${species.name}`,
+    sub: 'Hearts mended · stamina full · paws quickened for 45s',
+  };
+  floater(fire.x, fire.y - 120, '🍲 Warm meal!');
+  playCook();
+  announce(`You cook the ${species.name}. Hearts mended and paws quickened.`);
+  checkAchievements();
+  persist();
+}
+
 function nearestInteract() {
   const p = state.player;
   let best = null;
   for (const v of state.villagers) {
     const d = distance(p.x, p.y, v.x, v.y);
     if (d < INTERACT_RADIUS && (!best || d < best.d)) {
-      best = { d, label: `E · Talk to ${v.name}`, act: () => talkTo(v) };
+      best = { d, kind: 'villager', label: `E · Talk to ${v.name}`, act: () => talkTo(v) };
     }
   }
   for (const s of SHRINES) {
     const d = distance(p.x, p.y, s.x, s.y);
     if (d < INTERACT_RADIUS + 30 && (!best || d < best.d)) {
       const lit = state.shrinesLit.includes(s.id);
-      best = { d, label: lit ? `E · ${s.name}` : `E · Light the ${s.name} lantern`,
+      best = { d, kind: 'shrine', label: lit ? `E · ${s.name}` : `E · Light the ${s.name} lantern`,
         act: () => lightShrine(s) };
+    }
+  }
+  for (const fire of CAMPFIRES) {
+    const d = distance(p.x, p.y, fire.x, fire.y);
+    if (d < INTERACT_RADIUS + 16 && (!best || d < best.d)) {
+      best = { d, kind: 'campfire',
+        label: state.fishBag.length
+          ? `E / C · Cook a fish at the ${fire.name}`
+          : `E · ${fire.name} — catch a fish first (Q)`,
+        act: () => cookMeal(fire) };
     }
   }
   return best;
 }
 
 function toggleRide() {
+  state.fishing = null;
   const p = state.player;
   if (state.riding) {
     const v = state.riding;
@@ -200,8 +336,9 @@ function stepPlayer(dt) {
   }
   setEngine(0, false);
   const sprinting = (keys.has('shift')) && state.stamina > 0.02 && (ax || ay);
-  state.stamina = clamp(state.stamina + (sprinting ? -0.34 : 0.24) * dt, 0, 1);
-  const speed = sprinting ? SPRINT_SPEED : WALK_SPEED;
+  const fed = state.mealBuff > 0;
+  state.stamina = clamp(state.stamina + (sprinting ? (fed ? -0.17 : -0.34) : 0.24) * dt, 0, 1);
+  const speed = (sprinting ? SPRINT_SPEED : WALK_SPEED) * (fed ? 1.18 : 1);
   p.moving = Boolean(ax || ay);
   if (p.moving) {
     p.angle = Math.atan2(ay, ax);
@@ -267,6 +404,12 @@ function startJourney(continueSave) {
       fireflies: saved.fireflies ?? 0, gears: saved.gears ?? 0,
       shrinesLit: saved.shrinesLit ?? [], discovered: saved.discovered ?? ['village'],
       playSeconds: saved.playSeconds ?? 0,
+      fishBag: Array.isArray(saved.fishBag) ? saved.fishBag : [],
+      fishCodex: saved.fishCodex && typeof saved.fishCodex === 'object' ? saved.fishCodex : {},
+      fishTotal: saved.fishTotal ?? 0, mealsCooked: saved.mealsCooked ?? 0,
+      wispsScattered: saved.wispsScattered ?? 0,
+      achievements: Array.isArray(saved.achievements) ? saved.achievements : [],
+      hearts: clamp(saved.hearts ?? 5, 1, 5),
     });
     state.player.x = saved.x ?? 700; state.player.y = saved.y ?? 1600;
     // Shards already counted stay collected.
@@ -298,7 +441,8 @@ function handleButtons() {
 }
 
 function update(dt, time) {
-  if (state.banner) state.banner.life -= dt;
+  if (state.banner && !shot) state.banner.life -= dt;
+  if (state.catchCard && !shot) state.catchCard.life -= dt;
   state.floaters = state.floaters.filter((f) => (f.life -= dt) > 0);
   for (const f of state.floaters) f.y -= 42 * dt;
   state.flash = Math.max(0, state.flash - dt);
@@ -328,9 +472,11 @@ function update(dt, time) {
     state.weatherTimer = 55 + Math.random() * 60;
     state.weather = ['clear', 'petals', 'clear', 'rain'][Math.floor(Math.random() * 4)];
   }
-  if (wasPressed('m')) state.mapOpen = !state.mapOpen;
+  if (wasPressed('m')) { state.mapOpen = !state.mapOpen; state.journalOpen = false; }
+  if (wasPressed('b', 'j')) { state.journalOpen = !state.journalOpen; state.mapOpen = false; }
   if (wasPressed('escape')) {
     if (state.mapOpen) state.mapOpen = false;
+    else if (state.journalOpen) state.journalOpen = false;
     else state.screen = 'pause';
   }
   if (wasPressed('p')) state.screen = 'pause';
@@ -342,7 +488,7 @@ function update(dt, time) {
     const target = objectiveTarget(state);
     state.route = target ? findRoute(state.player.x, state.player.y, target[0], target[1]) : null;
   }
-  if (state.mapOpen) return;
+  if (state.mapOpen || state.journalOpen) return;
   if (state.dialogue && (wasPressed('e', 'enter') || mouse.clicked)) {
     state.dialogue = null;
     endFrameSoon();
@@ -350,11 +496,31 @@ function update(dt, time) {
   }
   if (wasPressed('f')) toggleRide();
   const interact = state.riding ? null : nearestInteract();
+  const fishSpot = state.riding ? null : nearestFishingSpot();
+  const campfire = state.riding ? null : nearestCampfire();
+  // A fishing bank's Q hint leads; an overlapping E interaction (the harbour
+  // shrine stands 52px from its dock) rides along on a second line instead
+  // of hiding the Q hint — or being hidden by it. A campfire interact is
+  // already covered by the C hint, so it isn't repeated.
+  const fishPrompt = fishSpot
+    ? `Q · Fish at ${fishSpot.name}${campfire ? '   ·   C · Cook' : ''}` +
+      (interact && interact.kind !== 'campfire' ? `\n${interact.label}` : '')
+    : '';
   state.prompt = state.riding ? 'F · Get out'
+    : state.fishing ? ''
+    : fishSpot ? fishPrompt
     : interact ? interact.label
+    : campfire ? (state.fishBag.length ? `C · Cook at the ${campfire.name}` : `🔥 ${campfire.name} — catch a fish first`)
     : state.vehicles.some((v) => distance(state.player.x, state.player.y, v.x, v.y) < 104)
       ? 'F · Ride' : '';
   if (interact && wasPressed('e')) interact.act();
+  if (wasPressed('q') && !state.riding && !state.dialogue) {
+    if (state.fishing) reelIn();
+    else if (fishSpot) startFishing(fishSpot);
+  }
+  if (wasPressed('c') && campfire && !state.riding && !state.dialogue) cookMeal(campfire);
+  stepFishing(dt);
+  state.mealBuff = Math.max(0, state.mealBuff - dt);
   state.flareCooldown = Math.max(0, state.flareCooldown - dt);
   state.flareTimer = Math.max(0, state.flareTimer - dt);
   if (wasPressed(' ') && state.flareCooldown <= 0 && !state.riding) {
@@ -366,16 +532,22 @@ function update(dt, time) {
         if (w.hp <= 0) {
           w.alive = false; w.respawn = 26;
           state.coins += 10;
+          state.wispsScattered += 1;
           floater(w.x, w.y - 60, '✨ Wisp scattered +10 🪙');
         }
       }
     }
   }
-  stepPlayer(dt);
+  // Screenshot scenes hold their staged moment however long the capture
+  // takes: no driving off, no wandering into frame, no banner overwrites.
+  if (!shot) stepPlayer(dt);
   state.hurtCooldown = Math.max(0, state.hurtCooldown - dt);
-  stepEntities(state, dt, darknessAt(state.dayPhase));
+  if (!shot) stepEntities(state, dt, darknessAt(state.dayPhase));
   for (const event of state.events.splice(0)) {
-    if (event.type === 'hurt') { playHurt(); floater(state.player.x, state.player.y - 110, '💜 Ouch!'); }
+    if (event.type === 'hurt') {
+      playHurt(); state.fishing = null;
+      floater(state.player.x, state.player.y - 110, '💜 Ouch!');
+    }
   }
   if (state.hearts <= 0) {
     state.hearts = 5;
@@ -383,14 +555,17 @@ function update(dt, time) {
     state.player.x = 700; state.player.y = 1600;
     banner('🏮', 'You wake in Lantern Village', 'The lanterns kept you safe');
   }
-  stepPickups();
-  stepDiscovery();
+  if (!shot) {
+    stepPickups();
+    stepDiscovery();
+  }
+  checkAchievements();
   if (!shot) {
     const targetZoom = state.riding ? 0.8 : 0.95;
     state.zoom += (targetZoom - state.zoom) * Math.min(1, dt * 3);
+    state.camX += (state.player.x - state.camX) * Math.min(1, dt * 4.5);
+    state.camY += (state.player.y - state.camY) * Math.min(1, dt * 4.5);
   }
-  state.camX += (state.player.x - state.camX) * Math.min(1, dt * 4.5);
-  state.camY += (state.player.y - state.camY) * Math.min(1, dt * 4.5);
   state.saveTimer -= dt;
   if (state.saveTimer <= 0) { state.saveTimer = 8; if (!shot) persist(); }
 }
@@ -425,15 +600,19 @@ function draw(time) {
   }
 }
 function drawHud(time) {
-  drawQuestTracker(g, state);
+  // The map and journal own the whole frame — no HUD bleeding through behind.
+  if (state.mapOpen) { drawBigMap(g, state, width, height); return; }
+  if (state.journalOpen) { drawJournal(g, state, width, height); return; }
+  drawQuestTracker(g, state, width);
   drawCompass(g, state, width);
   drawMinimap(g, state, width);
   drawStatusBars(g, state, height);
   drawControlsHint(g, state, width, height);
   drawBanner(g, state.banner, width);
+  drawCatchCard(g, state, width, height);
+  drawFishingMeter(g, state, width, height);
   drawPrompt(g, state.dialogue ? '' : state.prompt, width, height);
   drawDialogue(g, state.dialogue, width, height);
-  if (state.mapOpen) drawBigMap(g, state, width, height);
 }
 
 installInput(canvas, ensureAudio);

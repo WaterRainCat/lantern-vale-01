@@ -2,7 +2,9 @@
 // fields), then everything that stands on it, sorted so nearer things overlap
 // farther ones, under a day-night sky with weather.
 import { WORLD, COLOURS, FONT } from './config.js';
-import { LAKE, BRIDGE, ROAD_NODES, ROAD_EDGES, LANDMARKS, pointOnRoad } from './world.js';
+import { LAKE, BRIDGE, PONDS, ROAD_NODES, ROAD_EDGES, LANDMARKS, pointOnRoad,
+  inLake, inPond, nearestRoadDistance } from './world.js';
+import { FISHING_SPOTS, CAMPFIRES, spotById } from './fishing.js';
 import { clamp, lerp } from './random.js';
 
 let terrain = null;
@@ -65,6 +67,38 @@ export function buildTerrain(scenery) {
   g.quadraticCurveTo(1940, 2160, 2060, 2320); g.stroke();
   g.strokeStyle = 'rgba(255,255,255,0.3)'; g.lineWidth = 8;
   g.beginPath(); g.moveTo(1920, 1300); g.quadraticCurveTo(2060, 1650, 2000, 1950); g.stroke();
+  // Stepping stones where the river bends — the fishing bank.
+  g.fillStyle = '#9aa0b4';
+  for (const [sx, sy, sr] of [[1962, 1618, 17], [1996, 1652, 13], [2038, 1626, 15], [2072, 1678, 12]]) {
+    g.beginPath(); g.ellipse(sx, sy, sr, sr * 0.62, 0.4, 0, 7); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.beginPath(); g.ellipse(sx - 4, sy - 4, sr * 0.5, sr * 0.3, 0.4, 0, 7); g.fill();
+    g.fillStyle = '#9aa0b4';
+  }
+  // The fishing ponds and harbour bay: sandy rim, deep centre, lily pads.
+  for (const pond of PONDS) {
+    g.fillStyle = '#ecd9a0';
+    g.beginPath(); g.ellipse(pond.x, pond.y, pond.rx + 24, pond.ry + 20, 0, 0, 7); g.fill();
+    const pw = g.createRadialGradient(pond.x - pond.rx * 0.3, pond.y - pond.ry * 0.3, 20,
+      pond.x, pond.y, pond.rx);
+    pw.addColorStop(0, '#8fd8e8'); pw.addColorStop(0.65, '#4fb3d9'); pw.addColorStop(1, '#2e86ab');
+    g.fillStyle = pw;
+    g.beginPath(); g.ellipse(pond.x, pond.y, pond.rx, pond.ry, 0, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 3;
+    g.beginPath(); g.ellipse(pond.x, pond.y, pond.rx * 0.72, pond.ry * 0.72, 0, 0.4, 2.4); g.stroke();
+    if (pond.id !== 'harbour-bay') {
+      for (let i = 0; i < 7; i += 1) {
+        const lx = pond.x + (rnd() - 0.5) * pond.rx * 1.3;
+        const ly = pond.y + (rnd() - 0.5) * pond.ry * 1.3;
+        g.fillStyle = '#3f9d63';
+        g.beginPath(); g.ellipse(lx, ly, 15, 10, rnd() * 3, 0, 7); g.fill();
+        if (i % 3 === 0) {
+          g.fillStyle = '#f7b2cc';
+          g.beginPath(); g.arc(lx, ly - 3, 5.5, 0, 7); g.fill();
+        }
+      }
+    }
+  }
   // Roads: pale packed earth with a darker edge and a dashed centre line.
   for (const pass of [[86, '#c9a86a'], [72, '#e3c98f']]) {
     g.strokeStyle = pass[1]; g.lineWidth = pass[0]; g.lineCap = 'round';
@@ -83,7 +117,9 @@ export function buildTerrain(scenery) {
     g.stroke();
   }
   g.setLineDash([]);
-  // The lake bridge: timber planks and rails over the water.
+  // The lake bridge: its shadow on the water first, then timber and rails.
+  g.fillStyle = 'rgba(20,60,90,0.28)';
+  g.fillRect(BRIDGE.x1 - 24, BRIDGE.y + 16, BRIDGE.x2 - BRIDGE.x1 + 48, BRIDGE.half * 2);
   g.fillStyle = '#a9744f';
   g.fillRect(BRIDGE.x1 - 40, BRIDGE.y - BRIDGE.half, BRIDGE.x2 - BRIDGE.x1 + 80, BRIDGE.half * 2);
   g.strokeStyle = 'rgba(90,58,36,0.55)'; g.lineWidth = 3;
@@ -93,14 +129,56 @@ export function buildTerrain(scenery) {
   g.fillStyle = '#7c5233';
   g.fillRect(BRIDGE.x1 - 40, BRIDGE.y - BRIDGE.half - 10, BRIDGE.x2 - BRIDGE.x1 + 80, 12);
   g.fillRect(BRIDGE.x1 - 40, BRIDGE.y + BRIDGE.half - 2, BRIDGE.x2 - BRIDGE.x1 + 80, 12);
-  // Village plaza and harbour dock.
+  // Village plaza: a festival mosaic of rings and rays around the great lantern.
   g.fillStyle = '#e8d3a2'; g.beginPath(); g.arc(700, 1520, 150, 0, 7); g.fill();
-  g.strokeStyle = '#c9a86a'; g.lineWidth = 6; g.beginPath(); g.arc(700, 1520, 150, 0, 7); g.stroke();
-  g.beginPath(); g.arc(700, 1520, 92, 0, 7); g.stroke();
+  for (const [r, colour] of [[150, '#c9a86a'], [124, '#d9b878'], [92, '#c9a86a'], [58, '#d9b878']]) {
+    g.strokeStyle = colour; g.lineWidth = 6;
+    g.beginPath(); g.arc(700, 1520, r, 0, 7); g.stroke();
+  }
+  g.strokeStyle = 'rgba(201,168,106,0.65)'; g.lineWidth = 4;
+  for (let i = 0; i < 12; i += 1) {
+    const a = (i / 12) * Math.PI * 2;
+    g.beginPath();
+    g.moveTo(700 + Math.cos(a) * 62, 1520 + Math.sin(a) * 62);
+    g.lineTo(700 + Math.cos(a) * 146, 1520 + Math.sin(a) * 146);
+    g.stroke();
+  }
+  g.fillStyle = '#e76f51'; g.beginPath(); g.arc(700, 1520, 26, 0, 7); g.fill();
+  g.fillStyle = '#ffd166'; g.beginPath(); g.arc(700, 1520, 15, 0, 7); g.fill();
+  // Harbour dock planks over the bay.
   g.fillStyle = '#a9744f'; g.fillRect(1960, 2240, 260, 44);
+  g.strokeStyle = 'rgba(90,58,36,0.55)'; g.lineWidth = 3;
+  for (let x = 1968; x < 2220; x += 30) {
+    g.beginPath(); g.moveTo(x, 2240); g.lineTo(x, 2284); g.stroke();
+  }
+  g.fillStyle = '#7c5233';
+  for (const px of [1972, 2060, 2148, 2210]) g.fillRect(px, 2278, 12, 30);
+  // Wheat-field fence line south of the windmill.
+  g.strokeStyle = '#8a623d'; g.lineWidth = 5; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(830, 2246); g.quadraticCurveTo(1180, 2306, 1530, 2246); g.stroke();
+  g.fillStyle = '#7c5233';
+  for (let i = 0; i <= 10; i += 1) {
+    const t = i / 10, u = 1 - t;
+    const fx = u * u * 830 + 2 * u * t * 1180 + t * t * 1530;
+    const fy = u * u * 2246 + 2 * u * t * 2306 + t * t * 2246;
+    g.fillRect(fx - 4, fy - 20, 8, 26);
+  }
   for (const flower of scenery.flowers) {
     g.fillStyle = flower.colour;
     g.beginPath(); g.arc(flower.x, flower.y, 4, 0, 7); g.fill();
+  }
+  // Grass tufts and meadow strokes so open ground never reads as flat fill.
+  g.lineCap = 'round';
+  for (let i = 0; i < 1500; i += 1) {
+    const x = rnd() * WORLD.width, y = rnd() * WORLD.height;
+    if (inLake(x, y, 16) || inPond(x, y, 14) || nearestRoadDistance(x, y) < 48) continue;
+    g.strokeStyle = `rgba(${52 + rnd() * 40},${118 + rnd() * 46},52,0.5)`;
+    g.lineWidth = 2.4;
+    g.beginPath();
+    g.moveTo(x, y); g.lineTo(x - 4, y - 10 - rnd() * 7);
+    g.moveTo(x + 4, y); g.lineTo(x + 5, y - 12 - rnd() * 7);
+    g.moveTo(x + 8, y); g.lineTo(x + 13, y - 9 - rnd() * 6);
+    g.stroke();
   }
   buildMapTerrain(scenery);
   return terrain;
@@ -257,11 +335,23 @@ function drawTree(g, p, time) {
   }
 }
 
-function drawHouse(g, p, darkness) {
+function drawHouse(g, p, darkness, time = 0) {
   const s = p.scale;
   shadow(g, p.x, p.y + 26 * s, 58 * s, 18 * s);
+  // Chimney with a lazy curl of smoke, drawn behind the roof.
+  g.fillStyle = '#b08968'; g.fillRect(p.x + 24 * s, p.y - 92 * s, 15 * s, 34 * s);
+  for (let i = 0; i < 3; i += 1) {
+    const rise = ((time * 14 + i * 26 + p.x) % 78);
+    g.fillStyle = `rgba(255,250,240,${0.34 - rise / 260})`;
+    g.beginPath();
+    g.arc(p.x + 31 * s + Math.sin(time + i * 2 + p.x) * 5 + rise * 0.16,
+      p.y - 98 * s - rise, (6 + rise * 0.14) * s, 0, 7);
+    g.fill();
+  }
   g.fillStyle = '#fdf3dd';
   g.fillRect(p.x - 46 * s, p.y - 46 * s, 92 * s, 74 * s);
+  g.fillStyle = 'rgba(160,110,60,0.16)';
+  g.fillRect(p.x - 46 * s, p.y + 14 * s, 92 * s, 14 * s);
   g.fillStyle = p.colour;
   g.beginPath();
   g.moveTo(p.x - 58 * s, p.y - 42 * s); g.lineTo(p.x, p.y - 96 * s);
@@ -270,7 +360,20 @@ function drawHouse(g, p, darkness) {
   g.beginPath();
   g.moveTo(p.x, p.y - 96 * s); g.lineTo(p.x + 58 * s, p.y - 42 * s);
   g.lineTo(p.x, p.y - 42 * s); g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 3 * s; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(p.x - 50 * s, p.y - 48 * s); g.lineTo(p.x - 3 * s, p.y - 92 * s); g.stroke();
+  // Striped awning over the door, flower boxes under the windows.
+  for (let i = 0; i < 4; i += 1) {
+    g.fillStyle = i % 2 ? '#fff6e3' : p.colour;
+    g.beginPath();
+    g.moveTo(p.x - 24 * s + i * 12 * s, p.y - 18 * s);
+    g.lineTo(p.x - 12 * s + i * 12 * s, p.y - 18 * s);
+    g.lineTo(p.x - 9 * s + i * 12 * s, p.y - 6 * s);
+    g.lineTo(p.x - 21 * s + i * 12 * s, p.y - 6 * s);
+    g.closePath(); g.fill();
+  }
   g.fillStyle = '#7c5233'; g.fillRect(p.x - 13 * s, p.y - 12 * s, 26 * s, 40 * s);
+  g.fillStyle = '#ffd166'; g.beginPath(); g.arc(p.x + 7 * s, p.y + 8 * s, 2.6 * s, 0, 7); g.fill();
   const lit = darkness > 0.25;
   g.fillStyle = lit ? '#ffd166' : '#bfe3ea';
   g.fillRect(p.x - 36 * s, p.y - 30 * s, 20 * s, 20 * s);
@@ -278,6 +381,25 @@ function drawHouse(g, p, darkness) {
   g.strokeStyle = '#7c5233'; g.lineWidth = 2.5;
   g.strokeRect(p.x - 36 * s, p.y - 30 * s, 20 * s, 20 * s);
   g.strokeRect(p.x + 16 * s, p.y - 30 * s, 20 * s, 20 * s);
+  g.beginPath();
+  g.moveTo(p.x - 26 * s, p.y - 30 * s); g.lineTo(p.x - 26 * s, p.y - 10 * s);
+  g.moveTo(p.x + 26 * s, p.y - 30 * s); g.lineTo(p.x + 26 * s, p.y - 10 * s);
+  g.stroke();
+  for (const wx of [-36, 16]) {
+    g.fillStyle = '#8a623d'; g.fillRect(p.x + wx * s, p.y - 9 * s, 20 * s, 6 * s);
+    g.fillStyle = '#ef7aa0';
+    for (let i = 0; i < 3; i += 1) {
+      g.beginPath(); g.arc(p.x + (wx + 4 + i * 6) * s, p.y - 10 * s, 3 * s, 0, 7); g.fill();
+    }
+  }
+  // A paper lantern by the door — every house keeps one lit for the festival.
+  const lx = p.x + 22 * s, ly = p.y - 2 * s + Math.sin(time * 2.4 + p.x) * 1.6;
+  const glow = g.createRadialGradient(lx, ly, 2, lx, ly, 34 * s);
+  glow.addColorStop(0, `rgba(255,190,90,${0.3 + darkness * 0.55})`);
+  glow.addColorStop(1, 'rgba(255,190,90,0)');
+  g.fillStyle = glow; g.beginPath(); g.arc(lx, ly, 34 * s, 0, 7); g.fill();
+  g.fillStyle = '#ffb347';
+  g.beginPath(); g.ellipse(lx, ly, 7 * s, 9 * s, 0, 0, 7); g.fill();
 }
 
 function drawStructure(g, p, state, time, darkness) {
@@ -412,7 +534,21 @@ function drawStructure(g, p, state, time, darkness) {
 export function drawCharacter(g, x, y, opts) {
   const { colour, facing = 1, moving = false, time = 0, isPlayer = false, name = '', hat = '' } = opts;
   const bob = moving ? Math.abs(Math.sin(time * 11)) * 5 : Math.sin(time * 2.2) * 1.6;
+  // A touch larger than the scenery scale, so the keeper reads at a glance.
+  g.save();
+  g.translate(x, y); g.scale(1.16, 1.16); g.translate(-x, -y);
   shadow(g, x, y + 4, 20, 7);
+  if (isPlayer) { // a swishing cat tail behind the keeper
+    g.strokeStyle = '#e8a15c'; g.lineWidth = 6; g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(x - facing * 12, y - 22 - bob);
+    g.quadraticCurveTo(x - facing * 30, y - 16 - bob + Math.sin(time * 4) * 4,
+      x - facing * 34, y - 34 - bob + Math.sin(time * 4 + 1) * 5);
+    g.stroke();
+    g.fillStyle = '#fff6e3';
+    g.beginPath();
+    g.arc(x - facing * 34, y - 34 - bob + Math.sin(time * 4 + 1) * 5, 4.5, 0, 7); g.fill();
+  }
   const legSwing = moving ? Math.sin(time * 11) * 9 : 0;
   g.strokeStyle = '#33415c'; g.lineWidth = 7; g.lineCap = 'round';
   g.beginPath(); g.moveTo(x - 6, y - 18 - bob); g.lineTo(x - 6 + legSwing, y - 1); g.stroke();
@@ -446,6 +582,20 @@ export function drawCharacter(g, x, y, opts) {
   g.fillStyle = 'rgba(244,143,177,0.65)';
   g.beginPath(); g.arc(x - 9, y - 57 - bob, 3.4, 0, 7); g.fill();
   g.beginPath(); g.arc(x + 10, y - 57 - bob, 3.4, 0, 7); g.fill();
+  if (isPlayer) { // the keeper's red festival scarf, fluttering as she runs
+    const flutter = Math.sin(time * (moving ? 9 : 3)) * (moving ? 6 : 2.5);
+    g.fillStyle = '#e63946';
+    g.beginPath();
+    g.moveTo(x - facing * 8, y - 50 - bob);
+    g.quadraticCurveTo(x - facing * 30, y - 44 - bob + flutter,
+      x - facing * 38, y - 30 - bob + flutter * 1.4);
+    g.lineTo(x - facing * 26, y - 26 - bob + flutter);
+    g.quadraticCurveTo(x - facing * 16, y - 36 - bob, x - facing * 6, y - 40 - bob);
+    g.closePath(); g.fill();
+    g.beginPath(); g.ellipse(x, y - 48 - bob, 13, 6, 0, 0, 7); g.fill();
+    g.fillStyle = '#ffd166';
+    g.beginPath(); g.arc(x + facing * 6, y - 44 - bob, 3.4, 0, 7); g.fill();
+  }
   if (hat) { g.font = '17px serif'; g.textAlign = 'center'; g.fillText(hat, x, y - 74 - bob); }
   if (isPlayer) { // the keeper's lantern, always lit
     const lx = x + facing * 24, ly = y - 30 - bob + Math.sin(time * 3) * 2;
@@ -466,6 +616,7 @@ export function drawCharacter(g, x, y, opts) {
     g.beginPath(); g.roundRect(x - w / 2, y - 108 - bob, w, 22, 11); g.fill();
     g.fillStyle = '#fff6e3'; g.fillText(name, x, y - 93 - bob);
   }
+  g.restore();
 }
 
 export function drawVehicle(g, v, time) {
@@ -531,6 +682,314 @@ function drawWisp(g, w, time) {
   g.beginPath(); g.arc(w.x + 6, w.y - 34 + bob, 3.2, 0, 7); g.fill();
 }
 
+// ---- festival dressing & the fishing life -----------------------------------
+const LANTERN_COLOURS = ['#ffb347', '#ef7aa0', '#2ec4b6', '#ffd166', '#f4845f'];
+
+/** A sagging string of paper lanterns between two poles — the festival look. */
+function drawLanternString(g, x1, y1, x2, y2, time, darkness) {
+  g.strokeStyle = '#4a3a2a'; g.lineWidth = 5; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x1, y1 - 118); g.stroke();
+  g.beginPath(); g.moveTo(x2, y2); g.lineTo(x2, y2 - 118); g.stroke();
+  const top1 = y1 - 118, top2 = y2 - 118;
+  const sag = Math.hypot(x2 - x1, y2 - y1) * 0.16;
+  g.strokeStyle = 'rgba(60,44,30,0.8)'; g.lineWidth = 2.5;
+  g.beginPath();
+  g.moveTo(x1, top1);
+  g.quadraticCurveTo((x1 + x2) / 2, (top1 + top2) / 2 + sag * 2, x2, top2);
+  g.stroke();
+  const count = Math.max(4, Math.floor(Math.hypot(x2 - x1, y2 - y1) / 46));
+  for (let i = 1; i < count; i += 1) {
+    const t = i / count, u = 1 - t;
+    const lx = u * u * x1 + 2 * u * t * ((x1 + x2) / 2) + t * t * x2;
+    const ly = u * u * top1 + 2 * u * t * ((top1 + top2) / 2 + sag * 2) + t * t * top2;
+    const bob = Math.sin(time * 2.2 + i * 1.7 + x1) * 2.4;
+    const glow = g.createRadialGradient(lx, ly + 16 + bob, 2, lx, ly + 16 + bob, 40);
+    glow.addColorStop(0, `rgba(255,196,92,${0.22 + darkness * 0.6})`);
+    glow.addColorStop(1, 'rgba(255,196,92,0)');
+    g.fillStyle = glow; g.beginPath(); g.arc(lx, ly + 16 + bob, 40, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(60,44,30,0.8)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(lx, ly); g.lineTo(lx, ly + 7 + bob); g.stroke();
+    g.fillStyle = LANTERN_COLOURS[i % LANTERN_COLOURS.length];
+    g.beginPath(); g.ellipse(lx, ly + 17 + bob, 10, 12.5, 0, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(160,70,40,0.55)'; g.lineWidth = 1.6;
+    g.beginPath(); g.ellipse(lx, ly + 17 + bob, 5, 12.5, 0, 0, 7); g.stroke();
+  }
+}
+
+function drawMarketStall(g, x, y, colour, time, darkness) {
+  shadow(g, x, y + 22, 62, 16);
+  g.fillStyle = '#8a623d'; g.fillRect(x - 52, y - 6, 104, 30);
+  g.fillStyle = '#a9744f'; g.fillRect(x - 52, y - 12, 104, 10);
+  for (const dx of [-50, 50]) {
+    g.fillStyle = '#7c5233'; g.fillRect(x + dx - 3, y - 76, 6, 66);
+  }
+  for (let i = 0; i < 6; i += 1) {
+    g.fillStyle = i % 2 ? '#fff6e3' : colour;
+    g.beginPath();
+    g.moveTo(x - 62 + i * 21, y - 74);
+    g.lineTo(x - 41 + i * 21, y - 74);
+    g.lineTo(x - 36 + i * 21, y - 48 + Math.sin(time * 3 + i) * 1.6);
+    g.lineTo(x - 57 + i * 21, y - 48 + Math.sin(time * 3 + i) * 1.6);
+    g.closePath(); g.fill();
+  }
+  // Crates of festival goods on the counter.
+  const goods = ['#e76f51', '#ffd166', '#2ec4b6', '#ef7aa0', '#f4a261'];
+  goods.forEach((c, i) => {
+    g.fillStyle = c;
+    g.beginPath(); g.arc(x - 36 + i * 18, y - 18 - (i % 2) * 7, 8, 0, 7); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.45)';
+    g.beginPath(); g.arc(x - 39 + i * 18, y - 21 - (i % 2) * 7, 2.6, 0, 7); g.fill();
+  });
+  for (const dx of [-58, 58]) {
+    const ly = y - 34 + Math.sin(time * 2.6 + dx) * 2;
+    const glow = g.createRadialGradient(x + dx, ly, 2, x + dx, ly, 36);
+    glow.addColorStop(0, `rgba(255,196,92,${0.25 + darkness * 0.55})`);
+    glow.addColorStop(1, 'rgba(255,196,92,0)');
+    g.fillStyle = glow; g.beginPath(); g.arc(x + dx, ly, 36, 0, 7); g.fill();
+    g.fillStyle = '#ffb347';
+    g.beginPath(); g.ellipse(x + dx, ly, 8, 10, 0, 0, 7); g.fill();
+  }
+}
+
+function drawCampfire(g, fire, time, darkness) {
+  const { x, y } = fire;
+  shadow(g, x, y + 10, 40, 12);
+  const glow = g.createRadialGradient(x, y - 14, 4, x, y - 14, 120);
+  glow.addColorStop(0, `rgba(255,150,60,${0.18 + darkness * 0.32})`);
+  glow.addColorStop(1, 'rgba(255,150,60,0)');
+  g.fillStyle = glow; g.beginPath(); g.arc(x, y - 14, 120, 0, 7); g.fill();
+  g.fillStyle = '#9aa0b4';
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2;
+    g.beginPath();
+    g.ellipse(x + Math.cos(a) * 30, y + Math.sin(a) * 13, 10, 7, a, 0, 7);
+    g.fill();
+  }
+  g.strokeStyle = '#7c5233'; g.lineWidth = 9; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(x - 22, y + 6); g.lineTo(x + 20, y - 6); g.stroke();
+  g.beginPath(); g.moveTo(x + 22, y + 6); g.lineTo(x - 20, y - 6); g.stroke();
+  // Three flickering flame tongues.
+  const flick = Math.sin(time * 11 + x) * 4 + Math.sin(time * 23 + y) * 2.4;
+  const flame = (w, h, colour, sway) => {
+    g.fillStyle = colour;
+    g.beginPath();
+    g.moveTo(x - w, y - 2);
+    g.quadraticCurveTo(x - w * 0.4, y - h * 0.6, x + sway, y - h);
+    g.quadraticCurveTo(x + w * 0.5, y - h * 0.55, x + w, y - 2);
+    g.quadraticCurveTo(x, y + 7, x - w, y - 2);
+    g.fill();
+  };
+  flame(19, 52 + flick, '#e76f51', flick * 0.7);
+  flame(13, 40 + flick * 0.8, '#f4a261', flick * 0.5);
+  flame(7.5, 27 + flick * 0.6, '#ffd166', flick * 0.35);
+  // Rising sparks and a thread of smoke.
+  for (let i = 0; i < 6; i += 1) {
+    const rise = ((time * 34 + i * 31 + x) % 96);
+    g.fillStyle = `rgba(255,190,90,${0.85 - rise / 120})`;
+    g.beginPath();
+    g.arc(x + Math.sin(time * 3 + i * 2.4) * (4 + rise * 0.12), y - 26 - rise, 2.4, 0, 7);
+    g.fill();
+  }
+  // A cooking pot on a tripod — this is where catches become meals.
+  g.strokeStyle = '#4a3a2a'; g.lineWidth = 4;
+  g.beginPath(); g.moveTo(x - 26, y + 4); g.lineTo(x, y - 62); g.stroke();
+  g.beginPath(); g.moveTo(x + 26, y + 4); g.lineTo(x, y - 62); g.stroke();
+  g.beginPath(); g.moveTo(x, y - 62); g.lineTo(x, y - 40); g.stroke();
+  g.fillStyle = '#33415c';
+  g.beginPath(); g.ellipse(x, y - 34, 17, 12, 0, 0, 7); g.fill();
+  g.fillStyle = '#5a6b8c';
+  g.beginPath(); g.ellipse(x, y - 41, 15, 5, 0, 0, 7); g.fill();
+}
+
+/** A fishing bank: signpost, ripples where fish rise, shadows circling. */
+function drawFishingSpot(g, spot, time) {
+  const dx = spot.castX - spot.x, dy = spot.castY - spot.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len, uy = dy / len;
+  // Short plank jetty reaching toward the cast point.
+  g.save();
+  g.translate(spot.x, spot.y); g.rotate(Math.atan2(uy, ux));
+  g.fillStyle = '#a9744f'; g.fillRect(-14, -17, 74, 34);
+  g.strokeStyle = 'rgba(90,58,36,0.55)'; g.lineWidth = 3;
+  for (let px = -6; px < 58; px += 16) {
+    g.beginPath(); g.moveTo(px, -17); g.lineTo(px, 17); g.stroke();
+  }
+  g.fillStyle = '#7c5233';
+  g.fillRect(46, -21, 9, 9); g.fillRect(46, 12, 9, 9);
+  g.restore();
+  // Signpost with a painted fish.
+  const sx = spot.x - uy * 44, sy = spot.y + ux * 44;
+  g.fillStyle = '#7c5233'; g.fillRect(sx - 3, sy - 44, 6, 46);
+  g.fillStyle = '#fdf3dd';
+  g.beginPath(); g.roundRect(sx - 24, sy - 72, 48, 32, 7); g.fill();
+  g.strokeStyle = '#c9a86a'; g.lineWidth = 2.5;
+  g.beginPath(); g.roundRect(sx - 24, sy - 72, 48, 32, 7); g.stroke();
+  g.font = '21px serif'; g.textAlign = 'center';
+  g.fillText('🎣', sx, sy - 48);
+  // Expanding ripple rings and a circling fish shadow at the cast point.
+  for (let i = 0; i < 3; i += 1) {
+    const phase = ((time * 0.55 + i / 3 + spot.x * 0.001) % 1);
+    g.strokeStyle = `rgba(255,255,255,${0.55 * (1 - phase)})`;
+    g.lineWidth = 2.6;
+    g.beginPath();
+    g.ellipse(spot.castX, spot.castY, 14 + phase * 52, (14 + phase * 52) * 0.42, 0, 0, 7);
+    g.stroke();
+  }
+  const fa = time * 0.9 + spot.x;
+  const fx = spot.castX + Math.cos(fa) * 44, fy = spot.castY + Math.sin(fa) * 20;
+  g.save(); g.translate(fx, fy); g.rotate(Math.atan2(Math.cos(fa) * 20, -Math.sin(fa) * 44));
+  g.fillStyle = 'rgba(24,70,100,0.5)';
+  g.beginPath(); g.ellipse(0, 0, 17, 6.5, 0, 0, 7); g.fill();
+  g.beginPath(); g.moveTo(-15, 0); g.lineTo(-25, -7); g.lineTo(-25, 7); g.closePath(); g.fill();
+  g.restore();
+}
+
+/** Animated sparkle and drifting light on every water surface. */
+function drawWaterLife(g, time, darkness) {
+  const sparkle = (cx, cy, rx, ry, n, seed) => {
+    for (let i = 0; i < n; i += 1) {
+      const a = seed + i * 2.39996;
+      const r = Math.sqrt(((i * 37 + seed * 91) % 100) / 100);
+      const x = cx + Math.cos(a) * rx * r * 0.92;
+      const y = cy + Math.sin(a) * ry * r * 0.92;
+      const tw = 0.35 + 0.65 * Math.abs(Math.sin(time * 2.2 + i * 1.9 + seed));
+      g.strokeStyle = darkness > 0.4
+        ? `rgba(255,210,130,${0.5 * tw})` : `rgba(255,255,255,${0.55 * tw})`;
+      g.lineWidth = 2.6; g.lineCap = 'round';
+      const w = 9 + (i % 4) * 5;
+      g.beginPath(); g.moveTo(x - w, y); g.lineTo(x + w, y); g.stroke();
+    }
+  };
+  sparkle(LAKE.x, LAKE.y, LAKE.rx, LAKE.ry, 64, 3);
+  for (const pond of PONDS) sparkle(pond.x, pond.y, pond.rx, pond.ry, 18, pond.x * 0.01);
+  // Three ducks paddling a slow circuit of Mirror Lake, wakes behind them.
+  for (let i = 0; i < 3; i += 1) {
+    const a = time * 0.07 + i * 2.1;
+    const x = LAKE.x + Math.cos(a) * 300, y = LAKE.y + Math.sin(a) * 168;
+    const heading = Math.atan2(Math.cos(a) * 168, -Math.sin(a) * 300);
+    g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 2.4;
+    g.beginPath();
+    g.ellipse(x - Math.cos(heading) * 20, y - Math.sin(heading) * 20, 24, 9, heading, 0, 7);
+    g.stroke();
+    g.save(); g.translate(x, y); g.rotate(heading);
+    g.fillStyle = '#fff6e3';
+    g.beginPath(); g.ellipse(0, 0, 17, 10, 0, 0, 7); g.fill();
+    g.beginPath(); g.arc(14, -5, 7, 0, 7); g.fill();
+    g.fillStyle = '#f4a261';
+    g.beginPath(); g.moveTo(20, -5); g.lineTo(29, -2.5); g.lineTo(20, 0); g.closePath(); g.fill();
+    g.fillStyle = '#22303f';
+    g.beginPath(); g.arc(16, -7, 1.7, 0, 7); g.fill();
+    g.restore();
+  }
+}
+
+/** Butterflies by day, fireflies and floating lanterns after dusk. */
+function drawAmbientLife(g, view, state, time, darkness) {
+  const { camX, camY, zoom, width, height } = view;
+  const left = camX - width / zoom / 2 - 80, right = camX + width / zoom / 2 + 80;
+  const top = camY - height / zoom / 2 - 80, bottom = camY + height / zoom / 2 + 80;
+  const inView = (x, y) => x > left && x < right && y > top && y < bottom;
+  if (darkness < 0.45) {
+    // Butterflies working the flower meadows and sakura grove.
+    const meadows = [[900, 1750], [2640, 1640], [1520, 1620], [610, 760], [2060, 2150]];
+    for (let i = 0; i < 16; i += 1) {
+      const home = meadows[i % meadows.length];
+      const x = home[0] + Math.sin(time * 0.5 + i * 2.7) * 190 + Math.sin(time * 2.3 + i) * 26;
+      const y = home[1] + Math.cos(time * 0.42 + i * 1.9) * 120 - 46 + Math.sin(time * 3.1 + i) * 12;
+      if (!inView(x, y)) continue;
+      const flap = Math.abs(Math.sin(time * 13 + i * 2)) * 0.85 + 0.15;
+      g.fillStyle = LANTERN_COLOURS[i % LANTERN_COLOURS.length];
+      for (const s of [-1, 1]) {
+        g.beginPath();
+        g.ellipse(x + s * 7 * flap, y, 8 * flap, 5.5, s * 0.5, 0, 7);
+        g.fill();
+      }
+      g.fillStyle = '#33415c';
+      g.beginPath(); g.ellipse(x, y, 2.2, 6, 0, 0, 7); g.fill();
+    }
+    // A distant bird flock crossing the valley.
+    for (let i = 0; i < 7; i += 1) {
+      const x = ((time * 42 + i * 54) % (WORLD.width + 500)) - 250;
+      const y = 420 + (i % 3) * 44 + Math.sin(time * 2 + i) * 10 - Math.abs(i - 3) * 16;
+      if (!inView(x, y)) continue;
+      const flap = Math.sin(time * 7 + i * 1.3) * 7;
+      g.strokeStyle = 'rgba(34,48,63,0.75)'; g.lineWidth = 3; g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(x - 15, y + flap); g.quadraticCurveTo(x - 5, y - 5, x, y);
+      g.quadraticCurveTo(x + 5, y - 5, x + 15, y + flap);
+      g.stroke();
+    }
+  }
+  if (darkness > 0.18) {
+    // Fireflies rising over pinewood, harbour and village.
+    const grounds = [[610, 700], [2060, 2210], [700, 1520], [2640, 1640], [1760, 1330]];
+    for (let i = 0; i < 52; i += 1) {
+      const home = grounds[i % grounds.length];
+      const x = home[0] + Math.sin(time * 0.34 + i * 2.39) * 300;
+      const y = home[1] + Math.cos(time * 0.27 + i * 1.71) * 190 - 30;
+      if (!inView(x, y)) continue;
+      const pulse = Math.max(0, Math.sin(time * 2.4 + i * 2.8));
+      const glow = g.createRadialGradient(x, y, 1, x, y, 17);
+      glow.addColorStop(0, `rgba(255,240,150,${0.75 * pulse * darkness})`);
+      glow.addColorStop(1, 'rgba(255,240,150,0)');
+      g.fillStyle = glow; g.beginPath(); g.arc(x, y, 17, 0, 7); g.fill();
+      g.fillStyle = `rgba(255,246,180,${pulse})`;
+      g.beginPath(); g.arc(x, y, 2.4, 0, 7); g.fill();
+    }
+    // Festival lanterns drifting up from the village and across the lake.
+    for (let i = 0; i < 22; i += 1) {
+      const homeX = i % 2 ? 700 : 1760, homeY = i % 2 ? 1520 : 1060;
+      const rise = ((time * 17 + i * 173) % 560);
+      const x = homeX + Math.sin(i * 2.7) * 430 + Math.sin(time * 0.6 + i) * 34 + rise * 0.22;
+      const y = homeY - rise + Math.cos(i * 1.9) * 90;
+      if (!inView(x, y)) continue;
+      const fade = clamp(darkness * 1.6, 0, 1) * clamp(1 - rise / 620, 0.25, 1);
+      const glow = g.createRadialGradient(x, y, 2, x, y, 38);
+      glow.addColorStop(0, `rgba(255,196,92,${0.55 * fade})`);
+      glow.addColorStop(1, 'rgba(255,196,92,0)');
+      g.fillStyle = glow; g.beginPath(); g.arc(x, y, 38, 0, 7); g.fill();
+      g.globalAlpha = fade;
+      g.fillStyle = LANTERN_COLOURS[i % LANTERN_COLOURS.length];
+      g.beginPath(); g.ellipse(x, y, 9, 11.5, Math.sin(time + i) * 0.12, 0, 7); g.fill();
+      g.globalAlpha = 1;
+    }
+  }
+}
+
+/** The keeper's rod, sagging line and bobber while a cast is out. */
+function drawFishingLine(g, state, time) {
+  if (!state.fishing) return;
+  const spot = spotById(state.fishing.spotId);
+  const p = state.player;
+  const handX = p.x + p.facing * 20, handY = p.y - 52;
+  const tipX = handX + (spot.castX - p.x) * 0.24;
+  const tipY = handY - 58 + (spot.castY - p.y) * 0.1;
+  const bobY = spot.castY + Math.sin(time * 3.2) * 3;
+  g.strokeStyle = '#7c5233'; g.lineWidth = 4.5; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(handX - p.facing * 14, handY + 16); g.lineTo(tipX, tipY); g.stroke();
+  g.strokeStyle = 'rgba(255,250,235,0.85)'; g.lineWidth = 1.8;
+  g.beginPath();
+  g.moveTo(tipX, tipY);
+  g.quadraticCurveTo((tipX + spot.castX) / 2, Math.max(tipY, bobY) + 26, spot.castX, bobY);
+  g.stroke();
+  g.fillStyle = '#e63946';
+  g.beginPath(); g.arc(spot.castX, bobY, 7, Math.PI, 0); g.fill();
+  g.fillStyle = '#fff6e3';
+  g.beginPath(); g.arc(spot.castX, bobY, 7, 0, Math.PI); g.fill();
+  if (state.fishing.phase === 'bite') {
+    const bounce = Math.abs(Math.sin(time * 9)) * 10;
+    g.font = 'bold 44px ' + FONT; g.textAlign = 'center';
+    g.strokeStyle = 'rgba(34,48,63,0.9)'; g.lineWidth = 7;
+    g.strokeText('!', spot.castX, bobY - 34 - bounce);
+    g.fillStyle = '#ffcf5c';
+    g.fillText('!', spot.castX, bobY - 34 - bounce);
+    g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = 3;
+    g.beginPath();
+    g.ellipse(spot.castX, bobY + 4, 30 + bounce, 13 + bounce * 0.4, 0, 0, 7);
+    g.stroke();
+  }
+}
+
 export function drawRoute(g, route, time) {
   if (!route || route.length < 2) return;
   g.save();
@@ -569,6 +1028,7 @@ export function drawWorld(g, view, state, scenery, time) {
   const left = camX - width / zoom / 2 - 160, right = camX + width / zoom / 2 + 160;
   const top = camY - height / zoom / 2 - 220, bottom = camY + height / zoom / 2 + 120;
   g.drawImage(terrain, 0, 0);
+  drawWaterLife(g, time, darkness);
   drawRoute(g, state.route, time);
   // Pickups bobbing over the ground.
   for (const item of state.pickups) {
@@ -596,7 +1056,7 @@ export function drawWorld(g, view, state, scenery, time) {
     if (p.x < left || p.x > right || p.y < top || p.y > bottom) continue;
     drawables.push({ y: p.y, draw: () => {
       if (p.kind === 'pine' || p.kind === 'oak' || p.kind === 'sakura') drawTree(g, p, time);
-      else if (p.kind === 'house') drawHouse(g, p, darkness);
+      else if (p.kind === 'house') drawHouse(g, p, darkness, time);
       else drawStructure(g, p, state, time, darkness);
     } });
   }
@@ -610,6 +1070,31 @@ export function drawWorld(g, view, state, scenery, time) {
   }
   for (const w of state.wisps) {
     if (w.alive) drawables.push({ y: w.y, draw: () => drawWisp(g, w, time) });
+  }
+  // Festival dressing and the fishing life, depth-sorted with everything else.
+  for (const spot of FISHING_SPOTS) {
+    if (spot.x < left || spot.x > right || spot.y < top || spot.y > bottom) continue;
+    drawables.push({ y: spot.y - 6, draw: () => drawFishingSpot(g, spot, time) });
+  }
+  for (const fire of CAMPFIRES) {
+    if (fire.x < left || fire.x > right || fire.y < top || fire.y > bottom) continue;
+    drawables.push({ y: fire.y, draw: () => drawCampfire(g, fire, time, darkness) });
+  }
+  const stalls = [[596, 1436, '#e63946'], [892, 1572, '#2a9d8f'], [2218, 2166, '#00bbf9']];
+  for (const [sx, sy, colour] of stalls) {
+    if (sx < left || sx > right || sy < top || sy > bottom) continue;
+    drawables.push({ y: sy + 18, draw: () => drawMarketStall(g, sx, sy, colour, time, darkness) });
+  }
+  const strings = [
+    [548, 1412, 852, 1412], [548, 1642, 852, 1642],
+    [1972, 2226, 2212, 2226],
+    [1300, 922, 1640, 922], [1640, 922, 1980, 922], [1980, 922, 2290, 922],
+  ];
+  for (const [x1, y1, x2, y2] of strings) {
+    if (Math.max(x1, x2) < left || Math.min(x1, x2) > right ||
+        Math.max(y1, y2) < top || Math.min(y1, y2) > bottom) continue;
+    drawables.push({ y: Math.max(y1, y2) + 30,
+      draw: () => drawLanternString(g, x1, y1, x2, y2, time, darkness) });
   }
   const p = state.player;
   if (state.riding) {
@@ -625,6 +1110,8 @@ export function drawWorld(g, view, state, scenery, time) {
   }
   drawables.sort((a, b) => a.y - b.y);
   for (const d of drawables) d.draw();
+  drawFishingLine(g, state, time);
+  drawAmbientLife(g, view, state, time, darkness);
   // Lantern flare ring.
   if (state.flareTimer > 0) {
     const r = Math.max(0, (0.45 - state.flareTimer) / 0.45 * 175);
@@ -669,18 +1156,23 @@ function drawNightGlows(g, view, state, scenery, time, darkness) {
   const strength = clamp((darkness - 0.22) / 0.68, 0, 1);
   for (const p of scenery.props) {
     if (p.x < left || p.x > right || p.y < top || p.y > bottom) continue;
-    if (p.kind === 'lamp') glow(p.x, p.y - 66, 96, 0.36 * strength);
-    else if (p.kind === 'greatLantern') glow(p.x, p.y - 76, 200, 0.42 * strength);
-    else if (p.kind === 'lighthouse') glow(p.x, p.y - 275, 230, 0.46 * strength);
+    if (p.kind === 'lamp') glow(p.x, p.y - 66, 96, 0.28 * strength);
+    else if (p.kind === 'greatLantern') glow(p.x, p.y - 76, 200, 0.34 * strength);
+    else if (p.kind === 'lighthouse') glow(p.x, p.y - 275, 230, 0.38 * strength);
     else if (p.kind === 'shrine') {
       const lit = state.shrinesLit.some((id) =>
         Math.abs(p.x - ({ sakura: 2640, ridge: 2810, harbour: 2060 })[id]) < 4);
-      glow(p.x, p.y - 52, lit ? 185 : 80, (lit ? 0.38 : 0.14) * strength);
-    } else if (p.kind === 'house') glow(p.x, p.y - 20, 92, 0.2 * strength);
+      glow(p.x, p.y - 52, lit ? 160 : 80, (lit ? 0.26 : 0.12) * strength);
+    } else if (p.kind === 'house') glow(p.x, p.y - 20, 92, 0.13 * strength);
   }
   for (const v of state.vehicles) {
     if (v.x >= left && v.x <= right && v.y >= top && v.y <= bottom) {
       glow(v.x, v.y - 18, 108, 0.3 * strength);
+    }
+  }
+  for (const fire of CAMPFIRES) {
+    if (fire.x >= left && fire.x <= right && fire.y >= top && fire.y <= bottom) {
+      glow(fire.x, fire.y - 22, 170, 0.27 * strength);
     }
   }
   // The keeper's lantern: the warm pool the player walks in.
@@ -696,8 +1188,26 @@ function drawSkyWash(g, view, state, time, darkness) {
   const { width, height } = view;
   const dusk = clamp(1 - Math.abs(Math.sin(state.dayPhase * Math.PI * 2)) * 2.4, 0, 1);
   if (dusk > 0.05) {
-    g.fillStyle = `rgba(255,140,80,${0.16 * dusk})`;
+    // Golden hour: a warm wash with the low sun glowing from the west edge.
+    g.fillStyle = `rgba(255,140,80,${0.17 * dusk})`;
     g.fillRect(0, 0, width, height);
+    const sun = g.createRadialGradient(0, height * 0.42, 10, 0, height * 0.42, width * 0.62);
+    sun.addColorStop(0, `rgba(255,176,92,${0.42 * dusk})`);
+    sun.addColorStop(0.5, `rgba(255,140,90,${0.16 * dusk})`);
+    sun.addColorStop(1, 'rgba(255,140,90,0)');
+    g.fillStyle = sun; g.fillRect(0, 0, width, height);
+  }
+  // Drifting cloud shadows by day, so the light itself feels alive.
+  if (darkness < 0.5) {
+    for (let i = 0; i < 4; i += 1) {
+      const cx = ((time * (13 + i * 4) + i * 520) % (width + 700)) - 350;
+      const cy = ((i * 331) % Math.max(1, height)) + Math.sin(time * 0.1 + i) * 30;
+      const cloud = g.createRadialGradient(cx, cy, 20, cx, cy, 300 + i * 60);
+      cloud.addColorStop(0, `rgba(40,70,60,${0.13 * (1 - darkness * 1.6)})`);
+      cloud.addColorStop(1, 'rgba(40,70,60,0)');
+      g.fillStyle = cloud;
+      g.beginPath(); g.ellipse(cx, cy, 340 + i * 60, 150 + i * 26, 0.2, 0, 7); g.fill();
+    }
   }
   if (darkness > 0.03) {
     g.fillStyle = `rgba(10,16,46,${darkness * 0.74})`;
@@ -721,7 +1231,7 @@ function drawSkyWash(g, view, state, time, darkness) {
       g.fillStyle = halo; g.beginPath(); g.arc(mx, my, 86, 0, 7); g.fill();
       g.fillStyle = '#fdf6d8';
       g.beginPath(); g.arc(mx, my, 30, 0, 7); g.fill();
-      g.fillStyle = 'rgba(16,24,56,0.92)';
+      g.fillStyle = `rgba(16,24,56,${clamp(darkness * 1.05, 0, 0.92)})`;
       g.beginPath(); g.arc(mx + 16, my - 8, 26, 0, 7); g.fill();
     }
   }
@@ -744,6 +1254,12 @@ function drawSkyWash(g, view, state, time, darkness) {
       g.beginPath(); g.ellipse(x, y, 6, 3.6, time + i, 0, 7); g.fill();
     }
   }
+  // A soft vignette pulls the eye to the keeper at the centre of the frame.
+  const vignette = g.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.42,
+    width / 2, height / 2, Math.max(width, height) * 0.74);
+  vignette.addColorStop(0, 'rgba(18,24,40,0)');
+  vignette.addColorStop(1, 'rgba(18,24,40,0.3)');
+  g.fillStyle = vignette; g.fillRect(0, 0, width, height);
   if (state.flash > 0) {
     g.fillStyle = `rgba(230,60,60,${state.flash * 0.4})`;
     g.fillRect(0, 0, width, height);

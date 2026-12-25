@@ -5,6 +5,21 @@ import { makeRandom, randRange, pickFrom, distance } from './random.js';
 
 export const LAKE = { x: 1760, y: 960, rx: 540, ry: 335 };
 export const BRIDGE = { x1: 1210, x2: 2320, y: 960, half: 46 };
+// Smaller waters you fish from the bank: two ponds and the harbour bay.
+export const PONDS = [
+  { id: 'pinewood', x: 368, y: 898, rx: 118, ry: 82 },
+  { id: 'sakura', x: 2896, y: 1824, rx: 132, ry: 90 },
+  { id: 'harbour-bay', x: 2060, y: 2436, rx: 380, ry: 132 },
+];
+export function inPond(x, y, pad = 0) {
+  return PONDS.find((pond) => {
+    const dx = (x - pond.x) / (pond.rx + pad), dy = (y - pond.y) / (pond.ry + pad);
+    return dx * dx + dy * dy < 1;
+  }) || null;
+}
+export function onHarbourDock(x, y) {
+  return x > 1952 && x < 2228 && y > 2232 && y < 2292;
+}
 
 export const LANDMARKS = [
   { id: 'village', name: 'Lantern Village', x: 700, y: 1520, icon: '🏮', tint: '#f7d774' },
@@ -132,7 +147,7 @@ export function buildScenery(seed = 20261224) {
       const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * f.r;
       const x = f.x + Math.cos(a) * r, y = f.y + Math.sin(a) * r * 0.8;
       if (x < 60 || y < 60 || x > WORLD.width - 60 || y > WORLD.height - 60) continue;
-      if (inLake(x, y, 30) || nearestRoadDistance(x, y) < 62) continue;
+      if (inLake(x, y, 30) || inPond(x, y, 26) || nearestRoadDistance(x, y) < 62) continue;
       if (LANDMARKS.some((l) => distance(x, y, l.x, l.y) < 205)) continue;
       props.push({ kind: f.kind, x, y, scale: randRange(rand, 0.75, 1.45),
         hue: rand(), solid: 15 });
@@ -144,7 +159,7 @@ export function buildScenery(seed = 20261224) {
   for (const [x, y, s] of peaks) props.push({ kind: 'peak', x, y, scale: s, solid: 78 * s });
   for (let i = 0; i < 90; i += 1) {
     const x = randRange(rand, 80, WORLD.width - 80), y = randRange(rand, 80, WORLD.height - 80);
-    if (inLake(x, y, 10) || nearestRoadDistance(x, y) < 55) continue;
+    if (inLake(x, y, 10) || inPond(x, y, 10) || nearestRoadDistance(x, y) < 55) continue;
     props.push({ kind: 'rock', x, y, scale: randRange(rand, 0.5, 1.3), hue: rand(), solid: 16 });
   }
   // Lantern posts along every road: the valley's signature, lit at dusk.
@@ -170,7 +185,7 @@ export function buildScenery(seed = 20261224) {
   const flowers = [];
   for (let i = 0; i < 700; i += 1) {
     const x = randRange(rand, 40, WORLD.width - 40), y = randRange(rand, 40, WORLD.height - 40);
-    if (inLake(x, y) || nearestRoadDistance(x, y) < 40) continue;
+    if (inLake(x, y) || inPond(x, y) || nearestRoadDistance(x, y) < 40) continue;
     flowers.push({ x, y, colour: pickFrom(rand, ['#fff3b0', '#f4a7c3', '#ffffff', '#cdb4db', '#ffd166']) });
   }
   return { props, flowers };
@@ -185,6 +200,12 @@ export function collideWorld(x, y, radius, props, mode) {
     const a = Math.atan2((y - LAKE.y) / LAKE.ry, (x - LAKE.x) / LAKE.rx);
     x = LAKE.x + Math.cos(a) * (LAKE.rx + 4);
     y = LAKE.y + Math.sin(a) * (LAKE.ry + 4);
+  }
+  const pond = mode !== 'boat' ? inPond(x, y, -6) : null;
+  if (pond && !onHarbourDock(x, y)) {
+    const a = Math.atan2((y - pond.y) / pond.ry, (x - pond.x) / pond.rx);
+    x = pond.x + Math.cos(a) * (pond.rx + 4);
+    y = pond.y + Math.sin(a) * (pond.ry + 4);
   }
   if (mode === 'boat' && !inLake(x, y, 26)) {
     const a = Math.atan2((y - LAKE.y) / LAKE.ry, (x - LAKE.x) / LAKE.rx);

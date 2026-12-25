@@ -49,6 +49,10 @@ export function playFanfare() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 
 export function playFlare() { tone(1568, 0, 0.4, 'sine', 0.12); tone(2093, 0.05, 0.5, 'sine', 0.08); }
 export function playHurt() { tone(196, 0, 0.3, 'sawtooth', 0.1); }
 export function playTalk() { tone(659, 0, 0.12, 'triangle', 0.08); tone(784, 0.08, 0.16, 'triangle', 0.08); }
+export function playSplash() { tone(392, 0, 0.16, 'sine', 0.07); tone(294, 0.05, 0.22, 'sine', 0.05); }
+export function playBite() { tone(1175, 0, 0.12, 'square', 0.06); tone(1568, 0.09, 0.18, 'square', 0.06); }
+export function playCatch() { [784, 988, 1175, 1568].forEach((f, i) => tone(f, i * 0.09, 0.45, 'triangle', 0.13)); }
+export function playCook() { tone(523, 0, 0.3, 'triangle', 0.1); tone(659, 0.14, 0.3, 'triangle', 0.1); tone(784, 0.28, 0.5, 'triangle', 0.11); }
 export function setEngine(speedRatio, riding) {
   if (!ctx || !engine) return;
   engine.frequency.value = 52 + Math.abs(speedRatio) * 95;
