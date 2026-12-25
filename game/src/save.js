@@ -22,6 +22,7 @@ export function saveGame(state) {
       commissionsDone: state.commissionsDone, activeCommission: state.activeCommission,
       derbyBest: state.derbyBest, derbiesPlayed: state.derbiesPlayed,
       derbyWins: state.derbyWins, derbyMedals: state.derbyMedals,
+      crafts: state.crafts, tonicsDrunk: state.tonicsDrunk,
     }));
   } catch { /* storage unavailable: the journey simply is not kept */ }
 }

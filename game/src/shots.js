@@ -1,6 +1,6 @@
 // Screenshot scenes behind ?shot=cover|drive|map|night. Each one puts the real
-// game into a moment a player genuinely reaches — golden hour in the festival
-// village with Miso, the notice board and a treasure clue, racing the
+// game into a moment a player genuinely reaches — golden hour at the Lantern
+// Workshop bench, craft panel open with two upgrades already made, racing the
 // lantern-strung lake bridge at dusk under early fireworks, reading the
 // valley map, and a rainy-night fishing derby off the harbour dock, live
 // leaderboard and all, under a lit shrine and a firework burst — so the
@@ -38,6 +38,9 @@ export function stageShot(name, state) {
   // A derby record worth chasing: one silver, a best just shy of gold.
   state.derbyBest = 812; state.derbiesPlayed = 3; state.derbyWins = 0;
   state.derbyMedals = { gold: 0, silver: 1, bronze: 1 };
+  // One workshop upgrade already crafted, so the bench lanterns, journal
+  // stats and tracker line all agree the keeper has been spending coins.
+  state.crafts = ['boots']; state.tonicsDrunk = 1;
   state.skyRings = ['ring-village', 'ring-pinewood', 'ring-northwood'];
   state.flights = 2; state.hasCast = true; state.seenMap = true;
   state.guideTimer = 0; state.guideRewarded = true;
@@ -126,18 +129,21 @@ export function stageShot(name, state) {
     // camY sits at the world-edge clamp for this zoom, so the dock and the
     // bobber both stay in frame above the bite meter.
     state.camX = 2044; state.camY = 2167;
-  } else { // cover: golden hour in the festival plaza — the keeper and Miso
-    // out on the open mosaic south of the great lantern (clear of every
-    // house), the time-trial flags behind them, a treasure clue glowing by
-    // the garden, the cart and the docked balloon waiting either side
+  } else { // cover: golden hour at the Lantern Workshop bench — two upgrades
+    // already crafted (two bench lanterns lit), coins in hand for the
+    // golden hook the tracker is naming, Miso supervising beside the bench,
+    // the festival village and its lantern strings behind.
     state.chapter = 4; state.shrinesLit = [];
-    state.player.x = 728; state.player.y = 1588; state.player.facing = 1;
-    state.player.angle = 0.2; state.player.moving = false;
-    state.miso.x = 788; state.miso.y = 1648; state.miso.facing = -1;
+    state.coins = 640;
+    state.crafts = ['boots', 'lantern'];
+    state.tonicsDrunk = 1;
+    state.player.x = 788; state.player.y = 1824; state.player.facing = 1;
+    state.player.angle = -0.5; state.player.moving = false;
+    state.miso.x = 726; state.miso.y = 1862; state.miso.facing = 1;
     state.miso.bubble = '! 喵'; state.miso.bubbleTimer = 999;
     state.miso.hearts = [
-      { x: 768, y: 1578, vx: 0, life: 1 }, { x: 802, y: 1556, vx: 0, life: 0.9 },
-      { x: 786, y: 1534, vx: 0, life: 0.8 },
+      { x: 706, y: 1792, vx: 0, life: 1 }, { x: 740, y: 1770, vx: 0, life: 0.9 },
+      { x: 724, y: 1748, vx: 0, life: 0.8 },
     ];
     state.nearPlace = 'village'; state.zoom = 0.84;
     const cart = state.vehicles[0];
@@ -149,10 +155,11 @@ export function stageShot(name, state) {
     const toby = villager('toby'); toby.x = 990; toby.y = 1668; toby.facing = -1;
     const miller = villager('miller'); miller.x = 1180; miller.y = 2180;
     state.dayPhase = 0.46; state.weather = 'petals';
-    state.banner = { icon: '🐱', title: 'LANTERN VALE',
-      sub: 'Miso at your heels · 📌 commissions · 🏆 fishing derby', life: 999 };
-    // camY sits a little north so the notice board's sign clears the banner.
-    state.camX = 800; state.camY = 1438;
+    state.banner = { icon: '🔨', title: 'LANTERN VALE',
+      sub: '🔨 Workshop · 🐱 Miso · 🏆 derby', life: 999 };
+    // The bench sits low-centre; the plaza, great lantern and notice board
+    // fill the frame above it.
+    state.camX = 800; state.camY = 1620;
   }
   // Villagers hold their staged spots instead of wandering mid-screenshot.
   for (const v of state.villagers) {

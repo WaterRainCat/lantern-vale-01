@@ -10,6 +10,8 @@ import { TREASURES, RACE_START, RACE_CHECKPOINTS, raceTarget, formatRaceTime } f
 import { NOTICE_BOARD, commissionLine, commissionTarget } from './commissions.js';
 import { DERBY_BOARD, DERBY_SECONDS, derbyStandings, nextMedal,
   formatDerbyTime, derbyLine } from './derby.js';
+import { WORKSHOP, CRAFTS, hasCraft, craftsOwned,
+  nextAffordableCraft } from './workshop.js';
 import { clamp } from './random.js';
 
 export function panel(g, x, y, w, h, r = 16) {
@@ -110,12 +112,21 @@ export function drawQuestTracker(g, state, width) {
     nearby = `${derbyLine(state)} · 🎣 cast at any bank (Q)`;
   } else if (state.skyRings.length < 12) {
     const dockD = metres(state.balloon.x, state.balloon.y);
-    nearby = `✦ Nearby: 🎈 balloon ${dockD} m${canBoard ? ' (G)' : ''} · ⭕ rings ${state.skyRings.length}/12 · 💰 treasure ${state.treasuresDug.length}/10 · 🏆 derby`;
+    // The workshop takes the last slot until every upgrade is crafted —
+    // and glows with the craft you can afford right now, so the coin
+    // economy is visible from the first minute, not just at the bench.
+    const affordable = nextAffordableCraft(state);
+    const bench = craftsOwned(state) >= 6
+      ? '🏆 derby'
+      : affordable
+        ? `🔨 ${affordable.name} ${affordable.price}🪙!`
+        : `🔨 workshop ${metres(WORKSHOP.x, WORKSHOP.y)}m`;
+    nearby = `✦ Nearby: 🎈 ${dockD}m${canBoard ? ' (G)' : ''} · ⭕ ${state.skyRings.length}/12 · 💰 ${state.treasuresDug.length}/10 · ${bench}`;
   } else {
     const dockD = metres(state.balloon.x, state.balloon.y);
     nearby = canBoard
-      ? `✦ Nearby: 🎈 balloon (G) · 🐱 Miso · 💰 treasure ${state.treasuresDug.length}/10 · 🏆 derby`
-      : `✦ Nearby: 🎈 balloon ${dockD} m · 🐱 Miso · 💰 treasure ${state.treasuresDug.length}/10 · 🏆 derby`;
+      ? `✦ Nearby: 🎈 balloon (G) · 🐱 Miso · 💰 ${state.treasuresDug.length}/10 · 🔨 crafts ${craftsOwned(state)}/6`
+      : `✦ Nearby: 🎈 ${dockD}m · 🐱 Miso · 💰 ${state.treasuresDug.length}/10 · 🔨 crafts ${craftsOwned(state)}/6`;
   }
   if (commission) {
     let commissionSize = narrow ? 13.5 : 15;
@@ -127,9 +138,12 @@ export function drawQuestTracker(g, state, width) {
     text(g, commission, 38, 126, commissionSize, '#ffd166', 'left', true);
   }
   let nearbySize = narrow ? 13.5 : 15;
-  g.font = `bold ${nearbySize}px ${FONT}`;
-  if (g.measureText(nearby).width > w - 40) {
-    nearbySize = Math.max(11, nearbySize * (w - 40) / g.measureText(nearby).width);
+  // measuredWidth counts the emoji allowance measureText misses — without
+  // it the longest nearby line (an affordable craft named in full) spilled
+  // past the tracker panel's right edge.
+  const nearbyW = measuredWidth(g, nearby, nearbySize, true);
+  if (nearbyW > w - 40) {
+    nearbySize = Math.max(10, nearbySize * (w - 40) / nearbyW);
   }
   text(g, nearby, 38, commission ? 152 : 128, nearbySize, '#a0e6ff', 'left', true);
 }
@@ -216,6 +230,15 @@ export function drawCompass(g, state, width) {
     while (rel < -Math.PI) rel += Math.PI * 2;
     const x = cx + clamp(rel, -1.15, 1.15) * spread;
     text(g, '🏆', x, 44, narrow ? 14 : 16, COLOURS.gold, 'center');
+  }
+  // The Lantern Workshop bench in the village, until every upgrade is made.
+  if (craftsOwned(state) < 6) {
+    let rel = Math.atan2(WORKSHOP.y - state.player.y,
+      WORKSHOP.x - state.player.x) - heading;
+    while (rel > Math.PI) rel -= Math.PI * 2;
+    while (rel < -Math.PI) rel += Math.PI * 2;
+    const x = cx + clamp(rel, -1.15, 1.15) * spread;
+    text(g, '🔨', x, 44, narrow ? 14 : 16, COLOURS.gold, 'center');
   }
 }
 
@@ -332,6 +355,8 @@ function drawMapContents(g, state, x, y, w, h, labels) {
     // The derby trophy board on the harbour dock, nudged west of the
     // harbour label pill and its fishing-bank marker.
     text(g, '🏆', x + DERBY_BOARD.x * sx - 26, y + DERBY_BOARD.y * sy + 16, 20, '#fff6e3', 'center');
+    // The Lantern Workshop bench, south-east of the village plaza.
+    text(g, '🔨', x + WORKSHOP.x * sx + 34, y + WORKSHOP.y * sy + 22, 19, '#fff6e3', 'center');
     const pinTarget = commissionTarget(state);
     if (pinTarget && Math.hypot(pinTarget.x - NOTICE_BOARD.x, pinTarget.y - NOTICE_BOARD.y) > 60) {
       const mx = x + pinTarget.x * sx, my = y + pinTarget.y * sy;
@@ -445,6 +470,13 @@ export function drawMinimap(g, state, width) {
     const cl = d > r - 18 ? (r - 18) / d : 1;
     text(g, '🏆', cx + (mx - cx) * cl, cy + (my - cy) * cl + 7, 17, '#ffd166', 'center');
   }
+  if (craftsOwned(state) < 6) {
+    const mx = cx + (WORKSHOP.x - state.player.x) * scale;
+    const my = cy + (WORKSHOP.y - state.player.y) * scale;
+    const d = Math.hypot(mx - cx, my - cy);
+    const cl = d > r - 18 ? (r - 18) / d : 1;
+    text(g, '🔨', cx + (mx - cx) * cl, cy + (my - cy) * cl + 7, 16, '#ffd166', 'center');
+  }
   const target = objectiveTarget(state);
   if (target) {
     const mx = cx + (target[0] - state.player.x) * scale;
@@ -485,7 +517,7 @@ export function drawMinimap(g, state, width) {
 
 export function drawBigMap(g, state, width, height) {
   g.fillStyle = 'rgba(16,24,38,0.88)'; g.fillRect(0, 0, width, height);
-  const legend = '⭐ quest   ·   📌 commission   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire   ·   🎈 balloon   ·   ⭕ ring   ·   ? treasure clue   ·   🏁 race   ·   🏆 derby   ·   ➤ you   M / Esc';
+  const legend = '⭐ quest   ·   📌 commission   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire   ·   🎈 balloon   ·   ⭕ ring   ·   ? treasure clue   ·   🏁 race   ·   🏆 derby   ·   🔨 workshop   ·   ➤ you   M / Esc';
   g.font = `16.5px ${FONT}`;
   const legendW = g.measureText(legend).width;
   // The one-line legend is wider than the panel on small windows (it spilled
@@ -507,7 +539,7 @@ export function drawBigMap(g, state, width, height) {
   if (twoLine) {
     const legendLines = [
       '⭐ quest   ·   📌 commission   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire',
-      '🎈 balloon   ·   ⭕ sky ring   ·   ? treasure clue   ·   🏁 race   ·   🏆 derby   ·   ➤ you   M / Esc',
+      '🎈 balloon   ·   ⭕ sky ring   ·   ? treasure clue   ·   🏁 race   ·   🏆 derby   ·   🔨 workshop   ·   ➤ you   M / Esc',
     ];
     legendLines.forEach((line, i) => {
       let size = 16.5;
@@ -553,7 +585,7 @@ export function drawControlsHint(g, state, width, height) {
          : state.riding.kind === 'cart' ? 'W/S drive · A/D steer · F out · E race at 🏁'
          : 'W/S sail · A/D steer · F get out']
     : ['WASD move · Shift sprint · Space flare',
-       'E talk/pet/dig · 📌 board · 🏆 derby · Q fish · G 🎈 · B · M'];
+       'E talk/pet/dig · 📌 · 🔨 workshop · 🏆 · Q fish · G 🎈 · B · M'];
   panel(g, width - 348, height - 92, 330, 74);
   lines.forEach((l, i) => {
     // Fit inside the panel with a real margin (330 wide, text capped at
@@ -630,7 +662,9 @@ export function drawFishingMeter(g, state, width, height) {
     g.beginPath(); g.roundRect(x + 36, y + 38, w - 72, 9, 5); g.fill();
     g.fillStyle = '#ffbe2e';
     g.beginPath();
-    g.roundRect(x + 36, y + 38, (w - 72) * clamp(state.fishing.timer / BITE_WINDOW, 0, 1), 9, 5);
+    // The bar drains over the real window — longer with the Golden Hook.
+    const windowSeconds = BITE_WINDOW * (hasCraft(state, 'hook') ? 1.5 : 1);
+    g.roundRect(x + 36, y + 38, (w - 72) * clamp(state.fishing.timer / windowSeconds, 0, 1), 9, 5);
     g.fill();
   } else {
     text(g, label, width / 2, y + 36, size, COLOURS.paper, 'center', true);
@@ -730,6 +764,65 @@ export function drawCatchCard(g, state, width, height) {
   g.restore();
 }
 
+/**
+ * The Lantern Workshop panel: six permanent upgrades and the repeatable
+ * tonic, each row a button (keys 1–7 craft too). Owned rows tick green,
+ * affordable rows glow gold, and the note line reports every craft or
+ * refusal — coins are only ever spent on a craft that happened.
+ */
+export function drawWorkshop(g, state, width, height, mouse) {
+  g.fillStyle = 'rgba(16,24,38,0.62)'; g.fillRect(0, 0, width, height);
+  // 760×600 design size scaled as one piece on small windows, like the
+  // journal; returned buttons are mapped back to screen coordinates.
+  const scale = Math.min(1, (width - 40) / 760, (height - 40) / 600);
+  const vmx = 380 + (mouse.x - width / 2) / scale;
+  const vmy = 300 + (mouse.y - height / 2) / scale;
+  g.save();
+  g.translate(width / 2, height / 2); g.scale(scale, scale); g.translate(-380, -300);
+  panel(g, 0, 0, 760, 600, 22);
+  text(g, '🔨  The Lantern Workshop', 380, 52, 32, COLOURS.gold, 'center', true);
+  text(g, `Spend the vale's coins on gear that stays with you · 🪙 ${state.coins} · upgrades ${craftsOwned(state)}/6`,
+    380, 84, 16.5, COLOURS.paper, 'center');
+  const buttons = [];
+  CRAFTS.forEach((craft, i) => {
+    const y = 96 + i * 58;
+    const owned = !craft.repeatable && hasCraft(state, craft.id);
+    const afford = state.coins >= craft.price;
+    const hot = vmx >= 36 && vmx <= 724 && vmy >= y && vmy <= y + 50;
+    g.fillStyle = owned ? 'rgba(90,200,140,0.16)'
+      : hot && afford ? 'rgba(255,207,92,0.22)' : 'rgba(255,246,227,0.07)';
+    g.strokeStyle = owned ? 'rgba(90,200,140,0.65)'
+      : afford ? COLOURS.panelEdge : 'rgba(255,246,227,0.22)';
+    g.lineWidth = hot && afford && !owned ? 3 : 1.8;
+    g.beginPath(); g.roundRect(36, y, 688, 50, 14); g.fill(); g.stroke();
+    text(g, owned ? '✅' : craft.icon, 78, y + 36, 29, COLOURS.paper, 'center');
+    text(g, `${i + 1}. ${craft.name}`, 112, y + 22, 18.5,
+      owned ? '#9fe8bb' : COLOURS.paper, 'left', true);
+    text(g, craft.detail, 112, y + 42, 14.5, 'rgba(255,246,227,0.78)', 'left');
+    text(g, owned ? 'Crafted' : `${craft.price} 🪙`, 700, y + 33, 19,
+      owned ? '#9fe8bb' : afford ? COLOURS.gold : 'rgba(255,246,227,0.45)',
+      'right', true);
+    buttons.push({ x: 36, y, w: 688, h: 50, label: `craft:${craft.id}` });
+  });
+  let noteSize = 15.5;
+  const note = state.workshopNote || 'Keys 1–7 or click a row to craft. Esc to step away.';
+  g.font = `bold ${noteSize}px ${FONT}`;
+  const noteW = measuredWidth(g, note, noteSize, true);
+  if (noteW > 688) noteSize = Math.max(11.5, noteSize * 688 / noteW);
+  text(g, note, 380, 96 + CRAFTS.length * 58 + 24, noteSize, '#ffd166', 'center', true);
+  const by = 96 + CRAFTS.length * 58 + 38;
+  const closeHot = vmx >= 280 && vmx <= 480 && vmy >= by && vmy <= by + 40;
+  const close = button(g, 280, by, 200, 40, 'Step away', closeHot);
+  buttons.push({ ...close, label: 'workshop-close' });
+  g.restore();
+  return buttons.map((b) => ({
+    ...b,
+    x: width / 2 + (b.x - 380) * scale,
+    y: height / 2 + (b.y - 300) * scale,
+    w: b.w * scale, h: b.h * scale,
+  }));
+}
+
 /** The keeper's journal (B): fish codex on the left, achievements right. */
 export function drawJournal(g, state, width, height) {
   g.fillStyle = 'rgba(16,24,38,0.78)'; g.fillRect(0, 0, width, height);
@@ -744,7 +837,7 @@ export function drawJournal(g, state, width, height) {
   text(g, '📖  The Keeper’s Journal', w / 2, y + 48, 30, COLOURS.gold, 'center', true);
   const journalStats = `🎣 ${state.fishTotal} caught · 📖 ${speciesKnown(state)}/8 species · ` +
     `⭕ rings ${state.skyRings.length}/12 · 💰 treasure ${state.treasuresDug.length}/10 · ` +
-    `📌 commissions ${state.commissionsDone.length}/6 · 🏁 best ${formatRaceTime(state.raceBest)} · ` +
+    `📌 commissions ${state.commissionsDone.length}/6 · 🔨 crafts ${craftsOwned(state)}/6 · 🏁 best ${formatRaceTime(state.raceBest)} · ` +
     `🏆 derby best ${state.derbyBest ?? '—'}${state.derbyWins ? ` · wins ${state.derbyWins}` : ''}`;
   let statsSize = 16;
   g.font = `${statsSize}px ${FONT}`;
@@ -769,27 +862,27 @@ export function drawJournal(g, state, width, height) {
   // Achievements.
   const ax = x + 592;
   text(g, 'Vale Honours', ax, y + 122, 20, COLOURS.gold, 'left', true);
-  // Eighteen honours share the column the fourteen used to fill.
-  const honourStep = Math.min(32.5, 448 / ACHIEVEMENTS.length);
+  // Twenty honours share the column the fourteen used to fill.
+  const honourStep = Math.min(32.5, 452 / ACHIEVEMENTS.length);
   ACHIEVEMENTS.forEach((a, i) => {
-    const cy = y + 140 + i * honourStep;
+    const cy = y + 138 + i * honourStep;
     const done = state.achievements.includes(a.id);
-    // With eighteen honours the rows are ~25px tall, so the name and its
+    // With twenty honours the rows are ~23px tall, so the name and its
     // detail shrink a notch to keep clear air between entries.
     const tight = honourStep < 28;
-    text(g, done ? '✅' : a.icon, ax + 14, cy, tight ? 14 : 15.5, COLOURS.paper, 'center');
-    text(g, a.name, ax + 40, cy - (tight ? 2 : 3), tight ? 13 : 14.5,
+    text(g, done ? '✅' : a.icon, ax + 14, cy, tight ? 13.5 : 15.5, COLOURS.paper, 'center');
+    text(g, a.name, ax + 40, cy - (tight ? 3 : 3), tight ? 12.5 : 14.5,
       done ? COLOURS.gold : COLOURS.paper, 'left', true);
-    let detailSize = tight ? 10.5 : 11.5;
+    let detailSize = tight ? 10 : 11.5;
     const detail = `${a.detail} · 🪙${a.reward}`;
-    g.font = `${detailSize}px ${FONT}`;
-    if (g.measureText(detail).width > 252) {
-      detailSize = Math.max(9.5, detailSize * 252 / g.measureText(detail).width);
+    const detailW = measuredWidth(g, detail, detailSize);
+    if (detailW > 252) {
+      detailSize = Math.max(9, detailSize * 252 / detailW);
     }
-    text(g, detail, ax + 40, cy + (tight ? 10 : 12), detailSize,
+    text(g, detail, ax + 40, cy + (tight ? 8.5 : 12), detailSize,
       'rgba(255,246,227,0.75)', 'left');
   });
-  text(g, '🐱 Miso sniffs out 💰 treasure · 📌 commissions · 🏁 cart trial · 🏆 fishing derby at the harbour · B / Esc',
+  text(g, '🐱 Miso sniffs out 💰 treasure · 📌 commissions · 🔨 workshop upgrades · 🏁 cart trial · 🏆 derby · B / Esc',
     w / 2, y + h - 24, 15, 'rgba(255,246,227,0.85)', 'center');
   g.restore();
 }
@@ -844,7 +937,7 @@ export function drawTitle(g, width, height, hasSave, mouse, time) {
   // Feature chips: the whole game's contents at a glance, before Begin.
   const chips = ['📜 6 quest chapters', '🎈 balloon + 12 sky rings', '🎣 8 fish to journal',
     '🐱 Miso + 10 treasures', '🏁 cart time trial', '📌 commissions + 🎆 fireworks',
-    '🏆 fishing derby'];
+    '🏆 fishing derby', '🔨 lantern workshop'];
   g.font = `bold 15px ${FONT}`;
   const chipWs = chips.map((c) => g.measureText(c).width + 30);
   const chipsTotal = chipWs.reduce((a, b) => a + b, 0) + (chips.length - 1) * 10;
@@ -899,6 +992,7 @@ export function drawHelp(g, width, height, mouse) {
     ['E at a 💰 mound / 🏁 flags', 'Dig up treasure / start the trial from a cart (hopping out cancels)'],
     ['E at the 📌 notice board', 'Take a village commission — finish all 6 for 🎆 fireworks'],
     ['E at the 🏆 derby board', '90-second fishing derby vs Pip, June & Rosa — rain pays ×1.5'],
+    ['E at the 🔨 workshop', 'Spend coins on 6 permanent upgrades + a festival tonic (keys 1–7)'],
     ['F', 'Get in / out of the lantern cart or the firefly boat'],
     ['G', 'Ride / land the 🎈 festival balloon — thread the ⭕ sky rings'],
     ['W S + A D in a vehicle', 'Drive and steer; roads are faster than grass'],
@@ -906,12 +1000,12 @@ export function drawHelp(g, width, height, mouse) {
     ['Q', 'Fish at a 🎣 bank: cast, wait for the !, press Q to reel'],
     ['C', 'Cook a fish at a 🔥 campfire — heals, quickens paws'],
     ['B', 'Keeper’s journal: fish codex and vale honours'],
-    ['M', 'Full valley map: landmarks, 🎣 banks, 🔥 fires, 🎈, ⭕, ? treasure, 🏁, 📌, 🏆'],
+    ['M', 'Full valley map: landmarks, 🎣 banks, 🔥 fires, 🎈, ⭕, ? treasure, 🏁, 📌, 🏆, 🔨'],
     ['P / Esc', 'Pause (Esc calls off a trial or derby)        H  this help        N  mute'],
     ['Mouse', 'Menus and dialogue'],
   ];
   rows.forEach(([key, what], i) => {
-    const y = 88 + i * 24;
+    const y = 84 + i * 23;
     // Both columns fit with the emoji safety allowance and a margin inside
     // the 840-wide panel (the M row's emoji line used to run past its edge).
     let keySize = 16.5;
@@ -978,7 +1072,7 @@ export function drawVictory(g, state, width, height, mouse, time) {
     `🗺️  Landmarks discovered: ${state.discovered.length} / ${LANDMARKS.length}`,
     `⭕  Sky rings threaded: ${state.skyRings.length} / 12`,
     `💰  Treasure dug up: ${state.treasuresDug.length} / 10   ·   🏁  Cart trial best: ${formatRaceTime(state.raceBest)}`,
-    `📌  Notice-board commissions: ${state.commissionsDone.length} / 6`,
+    `📌  Notice-board commissions: ${state.commissionsDone.length} / 6   ·   🔨  Workshop crafts: ${craftsOwned(state)} / 6`,
     `🏆  Fishing derby best: ${state.derbyBest ?? '—'} pts · wins ${state.derbyWins} · 🥇${state.derbyMedals.gold} 🥈${state.derbyMedals.silver} 🥉${state.derbyMedals.bronze}`,
     `⏱️  Journey time: ${mins}m ${String(secs).padStart(2, '0')}s`,
   ];

@@ -1,8 +1,9 @@
 // Lantern Vale: an open-world valley you cross on foot, by lantern cart and by
 // boat. This module owns the game state and loop — movement and driving, quests
 // and dialogue, pickups, discovery, weather and the day-night cycle, and the
-// ninety-second Lantern Fishing Derby at the harbour trophy board — while
-// render.js draws the world and hud.js draws everything over it.
+// ninety-second Lantern Fishing Derby at the harbour trophy board, and the
+// Lantern Workshop workbench where the vale's coins buy permanent upgrades —
+// while render.js draws the world and hud.js draws everything over it.
 import { WORLD, DAY_SECONDS, WALK_SPEED, SPRINT_SPEED, CART_MAX_SPEED,
   BOAT_MAX_SPEED, INTERACT_RADIUS, FLARE_RADIUS } from './config.js';
 import { buildScenery, collideWorld, findRoute, nearestRoadDistance, inLake, inPond, onBridge } from './world.js';
@@ -15,13 +16,15 @@ import { FISHING_SPOTS, CAMPFIRES, ACHIEVEMENTS, rollFish, speciesById, speciesK
 import { drawQuestTracker, drawCompass, drawMinimap, drawBigMap, drawStatusBars,
   drawControlsHint, drawPrompt, drawDialogue, drawBanner, drawTitle, drawHelp, drawGuideCard,
   drawPause, drawVictory, drawJournal, drawCatchCard, drawFishingMeter, drawRaceHud,
-  drawDerbyHud, hitButton } from './hud.js';
+  drawDerbyHud, drawWorkshop, hitButton } from './hud.js';
 import { DERBY_BOARD, DERBY_BOARD_RADIUS, DERBY_SECONDS, DERBY_PURSE,
   derbyPoints, derbyStandings, derbyRank, derbyMedal, formatDerbyTime } from './derby.js';
 import { installInput, keys, moveAxis, wasPressed, endFrame, mouse } from './input.js';
 import { ensureAudio, playPickup, playCoin, playFanfare, playFlare, playHurt,
   playTalk, playSplash, playBite, playCatch, playCook, playMeow, playDig, playCheckpoint,
-  playFirework, setEngine, toggleMute, isMuted } from './audio.js';
+  playFirework, playCraft, setEngine, toggleMute, isMuted } from './audio.js';
+import { WORKSHOP, WORKSHOP_RADIUS, CRAFTS, craftById, hasCraft,
+  craftsOwned } from './workshop.js';
 import { NOTICE_BOARD, NOTICE_BOARD_RADIUS, COMMISSIONS, commissionById, nextCommission,
   acceptCommission, commissionProgress, commissionTask } from './commissions.js';
 import { TREASURES, RACE_START, RACE_CHECKPOINTS, RACE_TIMEOUT, CHECKPOINT_RADIUS,
@@ -73,6 +76,8 @@ function freshState() {
     derby: null, derbyBest: null, derbiesPlayed: 0, derbyWins: 0,
     derbyMedals: { gold: 0, silver: 0, bronze: 0 },
     fireworks: [], fireworkTimer: 4, fireworkCooldown: 0,
+    crafts: [], tonicsDrunk: 0, workshopOpen: false, workshopNote: '',
+    flareRadius: FLARE_RADIUS,
     hasCast: false, seenMap: false, guideRewarded: false, guideTimer: 0,
     playSeconds: 0, saveTimer: 0, prompt: '', nearPlace: 'village',
   };
@@ -224,7 +229,10 @@ function landFish(spot) {
   state.fishCodex[species.id] = (state.fishCodex[species.id] || 0) + 1;
   state.fishBag.push(species.id);
   state.fishTotal += 1;
-  state.coins += species.value;
+  // The workshop's Golden Hook pays half as much again per fish.
+  const bounty = hasCraft(state, 'hook')
+    ? Math.round(species.value * 1.5) : species.value;
+  state.coins += bounty;
   // In a derby every landed fish scores: rarity points, a combo streak
   // bonus, a new-species bonus, and half as much again in the rain.
   let derbyNote = '';
@@ -242,7 +250,7 @@ function landFish(spot) {
   state.catchCard = {
     icon: species.icon, life: 3.6,
     title: `${isNew ? 'New species! ' : ''}${species.name}`,
-    sub: `${species.rarity} · +${species.value} 🪙 bounty · journal ${speciesKnown(state)}/8${derbyNote}`,
+    sub: `${species.rarity} · +${bounty} 🪙 bounty${bounty !== species.value ? ' (🎣 golden hook)' : ''} · journal ${speciesKnown(state)}/8${derbyNote}`,
   };
   floater(spot.castX, spot.castY - 70, `${species.icon} ${species.name}!`);
   playCatch();
@@ -284,7 +292,8 @@ function stepFishing(dt) {
   if (state.fishing.timer > 0) return;
   if (state.fishing.phase === 'waiting') {
     state.fishing.phase = 'bite';
-    state.fishing.timer = BITE_WINDOW;
+    // The Golden Hook keeps a bite on the line half as long again.
+    state.fishing.timer = BITE_WINDOW * (hasCraft(state, 'hook') ? 1.5 : 1);
     playBite();
     announce('A bite! Press Q to reel it in.');
   } else {
@@ -311,11 +320,13 @@ function cookMeal(fire) {
   state.mealsCooked += 1;
   state.hearts = Math.min(5, state.hearts + 2);
   state.stamina = 1;
-  state.mealBuff = 45;
+  // The Keeper's Satchel keeps a meal working twice as long.
+  const mealSeconds = hasCraft(state, 'satchel') ? 90 : 45;
+  state.mealBuff = mealSeconds;
   state.catchCard = {
     icon: '🍲', life: 3.6,
     title: `Cooked ${species.name}`,
-    sub: 'Hearts mended · stamina full · paws quickened for 45s',
+    sub: `Hearts mended · stamina full · paws quickened for ${mealSeconds}s`,
   };
   floater(fire.x, fire.y - 120, '🍲 Warm meal!');
   playCook();
@@ -401,6 +412,58 @@ function stepDerby(dt) {
   if (state.derby.timeLeft <= 0) finishDerby();
 }
 
+// ---- the Lantern Workshop ---------------------------------------------------
+/** E at the workbench: open the craft panel (Esc / E closes it again). */
+function useWorkshop() {
+  state.workshopOpen = true;
+  state.workshopNote = craftsOwned(state) >= 6
+    ? 'Every upgrade crafted — the tonic is always on, keeper.'
+    : 'Keys 1–7 or click a row to craft. Esc to step away.';
+  playTalk();
+  announce(`The Lantern Workshop. You have ${state.coins} coins and ` +
+    `${craftsOwned(state)} of 6 upgrades crafted. Press 1 to 7 to craft, Esc to close.`);
+}
+
+/**
+ * Craft one row of the bench. Permanent upgrades are bought once and change
+ * the keeper for good; the tonic is drunk on the spot. A refusal (already
+ * crafted, or not enough coins) only changes the panel note — coins are
+ * never spent on a craft that did not happen.
+ */
+function buyCraft(craft) {
+  if (!craft) return;
+  if (!craft.repeatable && hasCraft(state, craft.id)) {
+    state.workshopNote = `${craft.icon} ${craft.name} is already yours.`;
+    announce(state.workshopNote);
+    return;
+  }
+  if (state.coins < craft.price) {
+    state.workshopNote = `Not enough coins for ${craft.name} — ` +
+      `${craft.price - state.coins} 🪙 short. Commissions, the derby and treasure pay.`;
+    playSplash();
+    announce(state.workshopNote);
+    return;
+  }
+  state.coins -= craft.price;
+  if (craft.repeatable) {
+    state.tonicsDrunk += 1;
+    state.hearts = 5;
+    state.stamina = 1;
+    state.mealBuff = Math.max(state.mealBuff, 60);
+  } else {
+    state.crafts.push(craft.id);
+  }
+  playCraft();
+  state.workshopNote = `${craft.icon} ${craft.done}`;
+  floater(WORKSHOP.x, WORKSHOP.y - 190,
+    `${craft.icon} ${craft.name} −${craft.price} 🪙`);
+  // Honours first, so the coin count announced includes any honour purse.
+  checkAchievements();
+  announce(`Crafted ${craft.name} for ${craft.price} coins. ${craft.done} ` +
+    `${state.coins} coins left, ${craftsOwned(state)} of 6 upgrades crafted.`);
+  persist();
+}
+
 // ---- Miso, buried treasure and the cart time trial --------------------------
 function petMiso() {
   const miso = state.miso;
@@ -430,7 +493,8 @@ function digTreasure(treasure) {
   state.coins += treasure.coins;
   let extra = '';
   if (treasure.bonus === 'hearts') state.hearts = 5;
-  else if (treasure.bonus === 'meal') { state.mealBuff = 45; state.stamina = 1; }
+  // The Keeper's Satchel keeps a meal working twice as long, dug up or cooked.
+  else if (treasure.bonus === 'meal') { state.mealBuff = hasCraft(state, 'satchel') ? 90 : 45; state.stamina = 1; }
   else if (treasure.bonus === 'koi') state.fishBag.push('koi');
   if (treasure.bonusText) extra = ` · ${treasure.bonusText}`;
   playDig();
@@ -801,13 +865,24 @@ function nearestInteract() {
       best = { d, kind: 'derby', label, act: () => useDerbyBoard() };
     }
   }
+  {
+    const d = distance(p.x, p.y, WORKSHOP.x, WORKSHOP.y);
+    if (d < WORKSHOP_RADIUS && (!best || d < best.d)) {
+      const owned = craftsOwned(state);
+      best = { d, kind: 'workshop',
+        label: owned >= 6
+          ? 'E · 🔨 Lantern Workshop — all 6 upgrades crafted (tonic 40 🪙)'
+          : `E · 🔨 Lantern Workshop — craft upgrades (${owned}/6 · you have ${state.coins} 🪙)`,
+        act: () => useWorkshop() };
+    }
+  }
   // Petting Miso is the fallback E: she follows close, so her score carries
   // a penalty — and a campfire, shrine, treasure mound, the race flags, the
   // notice board or the derby board in range always win the key outright,
   // however close she is sitting.
   const misoD = distance(p.x, p.y, state.miso.x, state.miso.y);
   const keyPriority = best &&
-    ['campfire', 'shrine', 'race', 'treasure', 'board', 'derby'].includes(best.kind);
+    ['campfire', 'shrine', 'race', 'treasure', 'board', 'derby', 'workshop'].includes(best.kind);
   if (misoD < 104 && !keyPriority && (!best || misoD + 110 < best.d)) {
     best = { d: misoD + 110, kind: 'miso', label: 'E · Pet Miso 🐱', act: () => petMiso() };
   }
@@ -893,8 +968,10 @@ function stepBalloon(dt, time) {
   const windX = 26 + Math.sin(time * 0.23) * 14;
   const windY = Math.cos(time * 0.19) * 10;
   const ease = Math.min(1, dt * 1.7);
-  b.vx += (ax * 445 + windX - b.vx) * ease;
-  b.vy += (ay * 445 + windY - b.vy) * ease;
+  // Balloon Silk & Rigging from the workshop steers 18% faster.
+  const balloonSpeed = hasCraft(state, 'silk') ? 525 : 445;
+  b.vx += (ax * balloonSpeed + windX - b.vx) * ease;
+  b.vy += (ay * balloonSpeed + windY - b.vy) * ease;
   b.x = clamp(b.x + b.vx * dt, 90, WORLD.width - 90);
   b.y = clamp(b.y + b.vy * dt, 90, WORLD.height - 90);
   if (Math.hypot(b.vx, b.vy) > 30) {
@@ -954,10 +1031,13 @@ function stepPlayer(dt) {
   if (state.flying) { setEngine(0, false); return; }
   if (state.riding) {
     const v = state.riding;
-    const maxSpeed = v.kind === 'boat' ? BOAT_MAX_SPEED : CART_MAX_SPEED;
+    // Polished Cart Gears: 15% more top speed and keener acceleration.
+    const geared = v.kind === 'cart' && hasCraft(state, 'gears');
+    const maxSpeed = v.kind === 'boat' ? BOAT_MAX_SPEED
+      : CART_MAX_SPEED * (geared ? 1.15 : 1);
     const onRoad = v.kind === 'cart' && nearestRoadDistance(v.x, v.y) < 52;
     const surface = v.kind === 'boat' ? 1 : onRoad ? 1 : 0.55;
-    if (keys.has('w') || keys.has('arrowup')) v.speed += 340 * dt;
+    if (keys.has('w') || keys.has('arrowup')) v.speed += (geared ? 405 : 340) * dt;
     else if (keys.has('s') || keys.has('arrowdown')) v.speed -= 300 * dt;
     else v.speed -= v.speed * 0.9 * dt;
     v.speed = clamp(v.speed, -maxSpeed * 0.42, maxSpeed * surface);
@@ -975,8 +1055,12 @@ function stepPlayer(dt) {
   setEngine(0, false);
   const sprinting = (keys.has('shift')) && state.stamina > 0.02 && (ax || ay);
   const fed = state.mealBuff > 0;
-  state.stamina = clamp(state.stamina + (sprinting ? (fed ? -0.17 : -0.34) : 0.24) * dt, 0, 1);
-  const speed = (sprinting ? SPRINT_SPEED : WALK_SPEED) * (fed ? 1.18 : 1);
+  // The Keeper's Satchel halves the stamina a sprint burns.
+  const drain = (fed ? 0.17 : 0.34) * (hasCraft(state, 'satchel') ? 0.5 : 1);
+  state.stamina = clamp(state.stamina + (sprinting ? -drain : 0.24) * dt, 0, 1);
+  // Swift Paw Boots: 12% faster on foot, sprinting or not.
+  const speed = (sprinting ? SPRINT_SPEED : WALK_SPEED) * (fed ? 1.18 : 1) *
+    (hasCraft(state, 'boots') ? 1.12 : 1);
   p.moving = Boolean(ax || ay);
   if (p.moving) {
     p.angle = Math.atan2(ay, ax);
@@ -1076,6 +1160,12 @@ function startJourney(continueSave) {
         silver: Math.max(0, saved.derbyMedals?.silver | 0),
         bronze: Math.max(0, saved.derbyMedals?.bronze | 0),
       },
+      // Workshop crafts default cleanly for older saves; only real,
+      // permanent craft ids survive a hand-edited save.
+      crafts: Array.isArray(saved.crafts)
+        ? [...new Set(saved.crafts.filter((id) =>
+          craftById(id) && !craftById(id).repeatable))] : [],
+      tonicsDrunk: Math.max(0, saved.tonicsDrunk | 0),
     });
     if (saved.activeCommission && commissionById(saved.activeCommission.id) &&
         !state.commissionsDone.includes(saved.activeCommission.id)) {
@@ -1186,17 +1276,18 @@ function update(dt, time) {
     state.weatherTimer = 55 + Math.random() * 60;
     state.weather = ['clear', 'petals', 'clear', 'rain'][Math.floor(Math.random() * 4)];
   }
-  if (wasPressed('m')) { state.mapOpen = !state.mapOpen; state.journalOpen = false; state.seenMap = true; }
-  if (wasPressed('b', 'j')) { state.journalOpen = !state.journalOpen; state.mapOpen = false; state.seenMap = true; }
+  if (wasPressed('m') && !state.workshopOpen) { state.mapOpen = !state.mapOpen; state.journalOpen = false; state.seenMap = true; }
+  if (wasPressed('b', 'j') && !state.workshopOpen) { state.journalOpen = !state.journalOpen; state.mapOpen = false; state.seenMap = true; }
   if (wasPressed('escape')) {
-    if (state.mapOpen) state.mapOpen = false;
+    if (state.workshopOpen) state.workshopOpen = false;
+    else if (state.mapOpen) state.mapOpen = false;
     else if (state.journalOpen) state.journalOpen = false;
     else if (state.race) cancelRace('You called the trial off');
     else if (state.derby) cancelDerby('You called the derby off');
     else state.screen = 'pause';
   }
-  if (wasPressed('p')) state.screen = 'pause';
-  if (wasPressed('h')) { state.helpFrom = 'play'; state.screen = 'help'; }
+  if (wasPressed('p') && !state.workshopOpen) state.screen = 'pause';
+  if (wasPressed('h') && !state.workshopOpen) { state.helpFrom = 'play'; state.screen = 'help'; }
   if (wasPressed('n')) { toggleMute(); banner(isMuted() ? '🔇' : '🔊', isMuted() ? 'Sound off' : 'Sound on'); }
   state.routeTimer -= dt;
   if (state.routeTimer <= 0) {
@@ -1208,6 +1299,24 @@ function update(dt, time) {
   // not stop fishing while you read.
   stepDerby(dt);
   if (state.mapOpen || state.journalOpen) return;
+  if (state.workshopOpen) {
+    // The bench owns the frame: 1–7 (or a click on a row) crafts, E or Esc
+    // steps away. The derby clock above keeps running, as it does for the
+    // map — but nobody crafts from a cart, so no trial can be under way.
+    if (wasPressed('e')) { state.workshopOpen = false; return; }
+    for (let i = 0; i < CRAFTS.length; i += 1) {
+      if (wasPressed(String(i + 1))) { buyCraft(CRAFTS[i]); return; }
+    }
+    if (mouse.clicked) {
+      const hit = hitButton(buttons, mouse.x, mouse.y);
+      if (hit?.label.startsWith('craft:')) {
+        buyCraft(craftById(hit.label.slice('craft:'.length)));
+      } else if (hit?.label === 'workshop-close') {
+        state.workshopOpen = false;
+      }
+    }
+    return;
+  }
   if (state.dialogue && (wasPressed('e', 'enter') || mouse.clicked)) {
     state.dialogue = null;
     endFrameSoon();
@@ -1269,10 +1378,14 @@ function update(dt, time) {
   state.flareCooldown = Math.max(0, state.flareCooldown - dt);
   state.flareTimer = Math.max(0, state.flareTimer - dt);
   if (wasPressed(' ') && state.flareCooldown <= 0 && !state.riding && !state.flying) {
-    state.flareCooldown = 0.9; state.flareTimer = 0.45;
+    // The Bright Festival Lantern flares 60% farther and recharges sooner;
+    // render.js draws the ring at state.flareRadius so picture and rule agree.
+    const bright = hasCraft(state, 'lantern');
+    state.flareRadius = bright ? FLARE_RADIUS * 1.6 : FLARE_RADIUS;
+    state.flareCooldown = bright ? 0.55 : 0.9; state.flareTimer = 0.45;
     playFlare();
     for (const w of state.wisps) {
-      if (w.alive && distance(w.x, w.y, state.player.x, state.player.y) < FLARE_RADIUS) {
+      if (w.alive && distance(w.x, w.y, state.player.x, state.player.y) < state.flareRadius) {
         w.hp -= 1; w.stun = 1.6;
         if (w.hp <= 0) {
           w.alive = false; w.respawn = 26;
@@ -1351,13 +1464,20 @@ function draw(time) {
     drawHud(time);
     buttons = drawVictory(g, state, width, height, mouse, time);
   } else {
-    drawHud(time);
+    buttons = drawHud(time) || [];
   }
 }
 function drawHud(time) {
-  // The map and journal own the whole frame — no HUD bleeding through behind.
+  // The map, journal and workshop own the whole frame — no HUD bleeding
+  // through behind. The workshop returns its row buttons for click-crafting,
+  // and a fresh honour banner still shows over the bench.
   if (state.mapOpen) { drawBigMap(g, state, width, height); return; }
   if (state.journalOpen) { drawJournal(g, state, width, height); return; }
+  if (state.workshopOpen) {
+    const rows = drawWorkshop(g, state, width, height, mouse);
+    drawBanner(g, state.banner, width);
+    return rows;
+  }
   drawQuestTracker(g, state, width);
   drawGuideCard(g, state, width);
   drawCompass(g, state, width);

@@ -86,6 +86,12 @@ export function playFirework() {
   [1568, 1318, 1046, 880].forEach((f, i) => tone(f, 0.34 + i * 0.09, 0.3, 'triangle', 0.07));
   sweep(1200, 300, 0.36, 0.5, 'sawtooth', 0.025);
 }
+// Hammer on the workshop anvil, then the finished piece chiming.
+export function playCraft() {
+  tone(220, 0, 0.1, 'square', 0.07); tone(220, 0.16, 0.1, 'square', 0.07);
+  tone(330, 0.32, 0.12, 'square', 0.06);
+  [784, 1046, 1318].forEach((f, i) => tone(f, 0.46 + i * 0.09, 0.4, 'triangle', 0.11));
+}
 export function setEngine(speedRatio, riding) {
   if (!ctx || !engine) return;
   engine.frequency.value = 52 + Math.abs(speedRatio) * 95;

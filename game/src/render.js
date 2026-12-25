@@ -9,6 +9,7 @@ import { BALLOON_DOCK, SKY_RINGS, nearestSkyRing } from './balloon.js';
 import { TREASURES, RACE_START, RACE_CHECKPOINTS } from './adventure.js';
 import { NOTICE_BOARD, COMMISSIONS } from './commissions.js';
 import { DERBY_BOARD, formatDerbyTime } from './derby.js';
+import { WORKSHOP, PERMANENT_CRAFTS, hasCraft, craftsOwned } from './workshop.js';
 import { clamp, lerp } from './random.js';
 
 let terrain = null;
@@ -1708,6 +1709,92 @@ function drawDerbyBoard(g, state, time, darkness) {
   g.fillStyle = '#ffcf5c'; g.fillText(sign, x, y - 180);
 }
 
+/**
+ * The Lantern Workshop bench south-east of the plaza: a roofed workbench
+ * with an anvil, hanging tools and a row of lanterns — one lit for every
+ * upgrade already crafted, so the bench itself shows your progress.
+ */
+function drawWorkshopBench(g, state, time, darkness) {
+  const { x, y } = WORKSHOP;
+  shadow(g, x, y + 12, 92, 18);
+  // Posts and a shingled roof.
+  g.fillStyle = '#6b4a2f';
+  g.fillRect(x - 78, y - 108, 11, 116);
+  g.fillRect(x + 67, y - 108, 11, 116);
+  g.fillStyle = '#2a9d8f';
+  g.beginPath();
+  g.moveTo(x - 98, y - 104); g.lineTo(x, y - 148); g.lineTo(x + 98, y - 104);
+  g.lineTo(x + 84, y - 94); g.lineTo(x, y - 132); g.lineTo(x - 84, y - 94);
+  g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(20,80,74,0.55)'; g.lineWidth = 2.4;
+  for (const t of [0.3, 0.55, 0.8]) {
+    g.beginPath();
+    g.moveTo(x - 98 + 98 * t, y - 104 - 44 * t + 44 * t * t);
+    g.lineTo(x + 98 - 98 * t, y - 104 - 44 * t + 44 * t * t);
+    g.stroke();
+  }
+  // Back wall with hanging tools.
+  g.fillStyle = '#8a5a33';
+  g.beginPath(); g.roundRect(x - 72, y - 104, 144, 78, 6); g.fill();
+  g.strokeStyle = '#5d3d22'; g.lineWidth = 3.4;
+  g.beginPath(); g.roundRect(x - 72, y - 104, 144, 78, 6); g.stroke();
+  g.font = '21px serif'; g.textAlign = 'center';
+  ['🔨', '🪚', '🔧', '✂️'].forEach((tool, i) => {
+    g.fillText(tool, x - 48 + i * 32, y - 74 + Math.sin(time * 2 + i * 1.7) * 1.6);
+  });
+  // Six little lanterns on the wall: lit gold once their upgrade is crafted.
+  PERMANENT_CRAFTS.forEach((craft, i) => {
+    const lx = x - 52 + i * 21, ly = y - 42;
+    const lit = hasCraft(state, craft.id);
+    if (lit) {
+      const glow = g.createRadialGradient(lx, ly, 2, lx, ly, 26);
+      glow.addColorStop(0, 'rgba(255,196,92,0.75)');
+      glow.addColorStop(1, 'rgba(255,196,92,0)');
+      g.fillStyle = glow; g.beginPath(); g.arc(lx, ly, 26, 0, 7); g.fill();
+    }
+    g.fillStyle = lit ? '#ffb347' : 'rgba(70,58,48,0.85)';
+    g.beginPath(); g.ellipse(lx, ly, 6.5, 8.5, 0, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(90,50,30,0.7)'; g.lineWidth = 1.4;
+    g.beginPath(); g.ellipse(lx, ly, 3.2, 8.5, 0, 0, 7); g.stroke();
+  });
+  // The bench top, anvil and a half-built lantern glowing on it.
+  g.fillStyle = '#a06a3b';
+  g.beginPath(); g.roundRect(x - 86, y - 26, 172, 15, 5); g.fill();
+  g.fillStyle = '#6b4a2f';
+  g.fillRect(x - 78, y - 12, 12, 22);
+  g.fillRect(x + 66, y - 12, 12, 22);
+  g.fillStyle = '#46586a';
+  g.beginPath();
+  g.moveTo(x - 52, y - 26); g.lineTo(x - 18, y - 26); g.lineTo(x - 26, y - 38);
+  g.lineTo(x - 62, y - 40); g.lineTo(x - 56, y - 33); g.closePath(); g.fill();
+  g.fillRect(x - 44, y - 26, 14, 6);
+  const bob = Math.sin(time * 2.6) * 2;
+  const glow = g.createRadialGradient(x + 38, y - 44 + bob, 3, x + 38, y - 44 + bob, 42);
+  glow.addColorStop(0, `rgba(255,190,90,${0.5 + darkness * 0.45})`);
+  glow.addColorStop(1, 'rgba(255,190,90,0)');
+  g.fillStyle = glow; g.beginPath(); g.arc(x + 38, y - 44 + bob, 42, 0, 7); g.fill();
+  g.font = '30px serif';
+  g.fillText('🏮', x + 38, y - 32 + bob);
+  // Sparkles off the anvil now and then, so the bench feels worked at.
+  for (let i = 0; i < 3; i += 1) {
+    const phase = (time * 0.7 + i / 3) % 1;
+    g.fillStyle = `rgba(255,220,120,${(1 - phase) * 0.9})`;
+    g.beginPath();
+    g.arc(x - 38 + Math.sin(i * 2.4) * 16 * phase, y - 42 - phase * 26, 2.2, 0, 7);
+    g.fill();
+  }
+  // The painted sign, sized to its text like the other boards.
+  const owned = craftsOwned(state);
+  const sign = owned >= 6 ? '🔨 Workshop · all crafted!'
+    : `🔨 Lantern Workshop · E (${owned}/6)`;
+  g.font = `bold 17.5px ${FONT}`;
+  const w = g.measureText(sign).width + 32;
+  g.fillStyle = 'rgba(24,34,48,0.88)';
+  g.strokeStyle = COLOURS.panelEdge; g.lineWidth = 2.4;
+  g.beginPath(); g.roundRect(x - w / 2, y - 196, w, 36, 12); g.fill(); g.stroke();
+  g.fillStyle = '#ffcf5c'; g.fillText(sign, x, y - 172);
+}
+
 /** Firework sparks over the rooftops: bright heads with short falling trails.
  * Drawn after the sky wash (like the night glows), or the night overlay
  * would dim them to nothing — they are light in the sky, not ground. */
@@ -1889,6 +1976,11 @@ export function drawWorld(g, view, state, scenery, time) {
     drawables.push({ y: DERBY_BOARD.y + 12,
       draw: () => drawDerbyBoard(g, state, time, darkness) });
   }
+  if (WORKSHOP.x > left && WORKSHOP.x < right &&
+      WORKSHOP.y > top && WORKSHOP.y < bottom) {
+    drawables.push({ y: WORKSHOP.y + 12,
+      draw: () => drawWorkshopBench(g, state, time, darkness) });
+  }
   const p = state.player;
   if (state.riding) {
     drawables.push({ y: p.y, draw: () => {
@@ -1912,7 +2004,10 @@ export function drawWorld(g, view, state, scenery, time) {
   drawAmbientLife(g, view, state, time, darkness);
   // Lantern flare ring.
   if (state.flareTimer > 0) {
-    const r = Math.max(0, (0.45 - state.flareTimer) / 0.45 * 175);
+    // The ring expands to the flare's real radius — wider with the
+    // workshop's Bright Festival Lantern.
+    const r = Math.max(0, (0.45 - state.flareTimer) / 0.45 *
+      (state.flareRadius || 175));
     g.strokeStyle = `rgba(255,220,120,${state.flareTimer / 0.45})`;
     g.lineWidth = 9;
     g.beginPath(); g.ellipse(p.x, p.y - 26, r, r * 0.55, 0, 0, 7); g.stroke();

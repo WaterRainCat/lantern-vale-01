@@ -138,4 +138,10 @@ export const ACHIEVEMENTS = [
   { id: 'derby-champion', icon: '🥇', name: 'Derby Champion', reward: 250,
     detail: 'Win the fishing derby — match or outscore Pip, June and Rosa',
     check: (s) => (s.derbyWins || 0) >= 1 },
+  { id: 'first-craft', icon: '🔨', name: 'First Craft', reward: 60,
+    detail: 'Craft an upgrade at the 🔨 Lantern Workshop in the village',
+    check: (s) => (s.crafts?.length || 0) >= 1 },
+  { id: 'master-keeper', icon: '🛠️', name: 'Master Keeper', reward: 300,
+    detail: 'Craft all 6 Lantern Workshop upgrades',
+    check: (s) => (s.crafts?.length || 0) >= 6 },
 ];

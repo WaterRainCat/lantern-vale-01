@@ -34,10 +34,10 @@ hold their own catch: cast with Q, watch the bobber, and reel the instant the
 blossoms, star trout in the pine pond, moon eels that only bite after dark,
 and the legendary Golden Lanternfish that rises only at dusk, exactly when the
 lantern strings come on. Cook a catch at any of the four campfires (C) to mend
-hearts, refill stamina and quicken your paws, and earn the journal's eighteen
+hearts, refill stamina and quicken your paws, and earn the journal's twenty
 vale honours — from First Cast and First Flight to Keeper of the Golden Fish,
 Keeper of the Sky, Treasure Digger, Lantern Racer, Friend of the
-Festival and Derby Champion — along the way.
+Festival, Derby Champion and Master Keeper — along the way.
 
 **Miso the cat trots at your heels.** Your ginger companion bounds after you
 on foot, rides shotgun in the cart and peeks over the balloon basket, and her
@@ -83,6 +83,21 @@ purse by rank (220/140/90/40 coins), chase the medal scores chalked on the
 board (🥉 350 · 🥈 600 · 🥇 850), and your best score, wins and medals are
 kept in the journal. Esc calls a derby off.
 
+**Coins are for spending.** South-east of the plaza stands the **🔨 Lantern
+Workshop** bench: press E and the vale's earnings turn into gear that stays
+with you — Swift Paw Boots (+12% speed on foot), a Bright Festival Lantern
+(flare reaches 60% farther), the Golden Hook (bites stay hooked longer, fish
+bounty +50%), a Keeper's Satchel (sprints drain half the stamina, meals last
+90 seconds), Polished Cart Gears (the cart runs 15% faster — time-trial
+keepers, take note) and Balloon Silk & Rigging (the balloon steers 18%
+faster), plus a 40-coin Festival Tonic that mends hearts and quickens paws
+on the spot. Six little lanterns on the bench wall light one by one as you
+craft, the quest tracker names the next upgrade you can afford, and the
+journal counts your crafts toward the First Craft and Master Keeper honours.
+Every system in the vale pays coins — quests, landmarks, treasure,
+commissions, the trial, the derby — and now every system can be sharpened
+with them.
+
 Villagers wander their home landmarks with things to say (Rosa sells festival
 buns under the lantern strings; Pip will tell you where the eels hide), shadow
 wisps drift out after dark and hunt your lantern (scatter them with a flare),
@@ -91,7 +106,7 @@ lanterns rise at dusk, and the sun rolls through dawn, day, dusk and a starry
 night while petals or rain showers pass over — rain you can fish by, since it
 quickens bites, raises rare fish and pays derby points ×1.5. Twenty star
 shards hide where the roads bend. Progress — quest, coins, fish, journal,
-treasure, trial best, derby best, wins and medals and all — saves in
+treasure, trial best, derby best, wins and medals, workshop crafts and all — saves in
 localStorage, so Continue picks the journey up where you left it. Everything is drawn and sounded procedurally on one canvas: no images, no
 libraries, no network requests.
 
@@ -107,6 +122,7 @@ libraries, no network requests.
 | E at the 🏁 flags, in a cart | Start the cart time trial — 8 checkpoint pillars, then home (Esc or hopping out calls it off; on foot the flags just explain) |
 | E at the 📌 notice board | Take the next village commission (6 in all) — hand-ins end in 🎆 fireworks; all six done, E launches a show |
 | E at the 🏆 derby board | Start the 90-second fishing derby at the harbour — any bank scores, combos and rain ×1.5, live leaderboard vs Pip, June and Rosa (Esc calls it off) |
+| E at the 🔨 workshop bench | Craft upgrades with coins — boots, lantern, golden hook, satchel, cart gears, balloon silk, festival tonic (keys 1–7 or click; Esc steps away) |
 | Q | Fish at a 🎣 bank — cast, wait for the !, reel (rain: faster bites, rarer fish) |
 | C | Cook a caught fish at a 🔥 campfire |
 | B | Keeper's journal — fish codex and vale honours |
@@ -114,7 +130,7 @@ libraries, no network requests.
 | G | Ride / land the 🎈 festival balloon — thread the ⭕ sky rings |
 | W/S + A/D in a vehicle | Drive and steer (WASD steers the balloon) |
 | Space | Lantern flare — scatters shadow wisps |
-| M | Full valley map with landmarks, fishing banks, campfires, balloon, sky rings, ? treasure clues, 🏁 race, 📌 commission and 🏆 derby board |
+| M | Full valley map with landmarks, fishing banks, campfires, balloon, sky rings, ? treasure clues, 🏁 race, 📌 commission, 🏆 derby board and 🔨 workshop |
 | P / Esc | Pause (Esc calls off a running time trial or fishing derby) |
 | H | Help |
 | N | Mute |
