@@ -5,6 +5,7 @@ import { WORLD, COLOURS, FONT } from './config.js';
 import { LAKE, BRIDGE, PONDS, ROAD_NODES, ROAD_EDGES, LANDMARKS, pointOnRoad,
   inLake, inPond, nearestRoadDistance } from './world.js';
 import { FISHING_SPOTS, CAMPFIRES, spotById } from './fishing.js';
+import { BALLOON_DOCK, SKY_RINGS, nearestSkyRing } from './balloon.js';
 import { clamp, lerp } from './random.js';
 
 let terrain = null;
@@ -162,6 +163,68 @@ export function buildTerrain(scenery) {
     const fx = u * u * 830 + 2 * u * t * 1180 + t * t * 1530;
     const fy = u * u * 2246 + 2 * u * t * 2306 + t * t * 2246;
     g.fillRect(fx - 4, fy - 20, 8, 26);
+  }
+  // Flower drifts: broad washes of colour so the open meadows read as
+  // planted festival ground, not flat green, from the ground and the balloon.
+  const drifts = [
+    [1520, 1620, '#f4a7c3'], [900, 1750, '#ffd166'], [2060, 1980, '#cdb4db'],
+    [1100, 1180, '#fff3b0'], [2400, 1850, '#f4a7c3'], [420, 1900, '#ffd166'],
+    [1750, 420, '#ffffff'], [2900, 2150, '#cdb4db'],
+  ];
+  for (const [dx, dy, colour] of drifts) {
+    for (let i = 0; i < 90; i += 1) {
+      const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * 210;
+      const fx = dx + Math.cos(a) * r, fy = dy + Math.sin(a) * r * 0.62;
+      if (inLake(fx, fy, 8) || inPond(fx, fy, 8) || nearestRoadDistance(fx, fy) < 44) continue;
+      g.fillStyle = colour; g.globalAlpha = 0.5 + rnd() * 0.5;
+      g.beginPath(); g.arc(fx, fy, 3.4 + rnd() * 3.4, 0, 7); g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+  // Village garden plots behind the houses: neat rows of greens and pumpkins.
+  for (const [gx, gy] of [[452, 1330], [948, 1336], [452, 1712], [948, 1706]]) {
+    g.fillStyle = 'rgba(138,98,61,0.55)'; g.fillRect(gx - 56, gy - 34, 112, 68);
+    g.strokeStyle = 'rgba(90,58,36,0.5)'; g.lineWidth = 2;
+    g.strokeRect(gx - 56, gy - 34, 112, 68);
+    for (let row = 0; row < 4; row += 1) {
+      for (let col = 0; col < 6; col += 1) {
+        g.fillStyle = (row + col) % 4 ? 'rgba(87,167,115,0.85)' : 'rgba(244,132,95,0.85)';
+        g.beginPath();
+        g.arc(gx - 44 + col * 18, gy - 23 + row * 16, 5, 0, 7); g.fill();
+      }
+    }
+  }
+  // Hay bales scattered through the windmill wheat.
+  for (const [hx, hy] of [[950, 1960], [1420, 1980], [1020, 2200], [1360, 2220], [1180, 2320]]) {
+    g.fillStyle = '#e9c46a'; g.beginPath(); g.arc(hx, hy, 24, 0, 7); g.fill();
+    g.strokeStyle = '#c9a227'; g.lineWidth = 3;
+    g.beginPath(); g.arc(hx, hy, 15, 0, 7); g.stroke();
+    g.beginPath(); g.arc(hx, hy, 7, 0, 7); g.stroke();
+  }
+  // Ember Ridge lava cracks: the ridge earns its name.
+  g.strokeStyle = 'rgba(255,110,50,0.85)'; g.lineWidth = 4; g.lineCap = 'round';
+  for (const [cx, cy] of [[2680, 560], [2960, 620], [2810, 660], [2560, 420]]) {
+    g.beginPath(); g.moveTo(cx - 60, cy);
+    g.lineTo(cx - 18, cy + 16); g.lineTo(cx + 22, cy - 8); g.lineTo(cx + 64, cy + 14);
+    g.stroke();
+    g.fillStyle = 'rgba(255,170,70,0.9)';
+    g.beginPath(); g.arc(cx, cy + 2, 5, 0, 7); g.fill();
+  }
+  // A stone circle in the castle ruins and moored boats at the harbour.
+  g.fillStyle = '#9aa0b4';
+  for (let i = 0; i < 9; i += 1) {
+    const a = (i / 9) * Math.PI * 2;
+    g.save();
+    g.translate(3020 + Math.cos(a) * 120, 1060 + Math.sin(a) * 66);
+    g.rotate(a);
+    g.fillRect(-11, -26, 22, 40);
+    g.restore();
+  }
+  for (const [bx, by, colour] of [[1880, 2360, '#e76f51'], [2240, 2380, '#2a9d8f'], [2060, 2440, '#f4d35e']]) {
+    g.fillStyle = colour;
+    g.beginPath(); g.ellipse(bx, by, 44, 15, 0.25, 0, 7); g.fill();
+    g.fillStyle = '#fff6e3';
+    g.beginPath(); g.ellipse(bx, by - 3, 34, 9, 0.25, 0, 7); g.fill();
   }
   for (const flower of scenery.flowers) {
     g.fillStyle = flower.colour;
@@ -907,10 +970,15 @@ function drawAmbientLife(g, view, state, time, darkness) {
       g.fillStyle = '#33415c';
       g.beginPath(); g.ellipse(x, y, 2.2, 6, 0, 0, 7); g.fill();
     }
-    // A distant bird flock crossing the valley.
-    for (let i = 0; i < 7; i += 1) {
-      const x = ((time * 42 + i * 54) % (WORLD.width + 500)) - 250;
-      const y = 420 + (i % 3) * 44 + Math.sin(time * 2 + i) * 10 - Math.abs(i - 3) * 16;
+    // Two distant bird flocks crossing the valley, north and south.
+    for (let i = 0; i < 13; i += 1) {
+      const south = i >= 7;
+      const j = south ? i - 7 : i;
+      const x = south
+        ? WORLD.width + 250 - ((time * 36 + j * 58) % (WORLD.width + 500))
+        : ((time * 42 + j * 54) % (WORLD.width + 500)) - 250;
+      const y = (south ? 2050 : 420) + (j % 3) * 44 +
+        Math.sin(time * 2 + i) * 10 - Math.abs(j - 3) * 16;
       if (!inView(x, y)) continue;
       const flap = Math.sin(time * 7 + i * 1.3) * 7;
       g.strokeStyle = 'rgba(34,48,63,0.75)'; g.lineWidth = 3; g.lineCap = 'round';
@@ -1017,6 +1085,234 @@ export function drawRoute(g, route, time) {
   g.fillText('⭐', tx, ty - 52 - Math.sin(time * 3) * 7);
 }
 
+/** The balloon's wooden dock: a round platform, crates and a signpost. */
+function drawBalloonDock(g, time) {
+  const { x, y } = BALLOON_DOCK;
+  g.fillStyle = 'rgba(30,50,35,0.25)';
+  g.beginPath(); g.ellipse(x + 8, y + 34, 96, 30, 0, 0, 7); g.fill();
+  g.fillStyle = '#a9744f';
+  g.beginPath(); g.ellipse(x, y + 22, 94, 42, 0, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(90,58,36,0.6)'; g.lineWidth = 3;
+  for (const r of [30, 58, 86]) {
+    g.beginPath(); g.ellipse(x, y + 22, r, r * 0.45, 0, 0, 7); g.stroke();
+  }
+  g.strokeStyle = '#ffcf5c'; g.lineWidth = 4; g.setLineDash([12, 10]);
+  g.beginPath(); g.ellipse(x, y + 22, 72, 33, 0, 0, 7); g.stroke();
+  g.setLineDash([]);
+  // Crates, sandbags and the signpost keepers navigate by.
+  g.fillStyle = '#c9a86a'; g.fillRect(x - 118, y + 6, 34, 30);
+  g.fillStyle = '#a9744f'; g.fillRect(x - 110, y - 18, 28, 26);
+  g.fillStyle = '#8d93a8';
+  for (const dx of [92, 116]) {
+    g.beginPath(); g.ellipse(x + dx, y + 30, 15, 11, 0.4, 0, 7); g.fill();
+  }
+  g.fillStyle = '#7c5233'; g.fillRect(x + 104, y - 58, 7, 74);
+  g.fillStyle = '#fdf3dd';
+  g.beginPath(); g.roundRect(x + 84, y - 92, 92, 36, 9); g.fill();
+  g.strokeStyle = '#c9a86a'; g.lineWidth = 2.5; g.stroke();
+  g.font = `bold 17px ${FONT}`; g.textAlign = 'center'; g.fillStyle = '#22303f';
+  g.fillText('🎈 Balloon', x + 130, y - 68);
+  // Bunting from the signpost, fluttering.
+  for (let i = 0; i < 6; i += 1) {
+    const bx = x + 108 - i * 26, by = y - 56 + Math.sin(i * 0.9) * 7 + i * 2;
+    g.fillStyle = LANTERN_COLOURS[i % LANTERN_COLOURS.length];
+    g.beginPath();
+    g.moveTo(bx, by); g.lineTo(bx - 20, by + 3 + Math.sin(time * 5 + i) * 2);
+    g.lineTo(bx - 10, by + 16); g.closePath(); g.fill();
+  }
+}
+
+/**
+ * The festival balloon: a striped envelope with a lantern emblem, ropes, a
+ * wicker basket and (while flying) the keeper peeking over the rim. Altitude
+ * lifts the whole craft and shrinks its ground shadow, so height reads.
+ */
+function drawBalloon(g, state, time, darkness) {
+  const b = state.balloon;
+  const lift = b.alt * 205 + Math.sin(time * 1.4) * 5 * (0.3 + b.alt);
+  const sway = Math.sin(time * 0.8) * 4 * b.alt;
+  const x = b.x + sway, basketY = b.y - lift;
+  // Ground shadow, offset by the low sun and shrinking with altitude.
+  g.fillStyle = `rgba(30,50,35,${0.3 - b.alt * 0.13})`;
+  g.beginPath();
+  g.ellipse(b.x + 46 + b.alt * 60, b.y + 30, 84 - b.alt * 26, 26 - b.alt * 8, 0, 0, 7);
+  g.fill();
+  const envY = basketY - 178, envRx = 94, envRy = 108;
+  // Envelope glow after dark: the balloon is a lantern too.
+  if (darkness > 0.15) {
+    const glow = g.createRadialGradient(x, envY, 10, x, envY, 190);
+    glow.addColorStop(0, `rgba(255,190,90,${0.4 * darkness})`);
+    glow.addColorStop(1, 'rgba(255,190,90,0)');
+    g.fillStyle = glow; g.beginPath(); g.arc(x, envY, 190, 0, 7); g.fill();
+  }
+  // Striped envelope, clipped to its balloon silhouette.
+  g.save();
+  g.beginPath();
+  g.moveTo(x - 34, envY + envRy - 8);
+  g.bezierCurveTo(x - envRx - 14, envY + 30, x - envRx + 8, envY - envRy + 26, x, envY - envRy);
+  g.bezierCurveTo(x + envRx - 8, envY - envRy + 26, x + envRx + 14, envY + 30, x + 34, envY + envRy - 8);
+  g.closePath(); g.clip();
+  const stripes = ['#e63946', '#ffb347', '#fff6e3', '#2ec4b6', '#ef7aa0', '#ffd166', '#e63946'];
+  stripes.forEach((colour, i) => {
+    g.fillStyle = colour;
+    const sx = x - envRx + (i * envRx * 2) / stripes.length;
+    g.fillRect(sx, envY - envRy - 4, (envRx * 2) / stripes.length + 1, envRy * 2 + 12);
+  });
+  // Shading: bright shoulder to the west, soft shadow to the east.
+  const shade = g.createLinearGradient(x - envRx, envY, x + envRx, envY);
+  shade.addColorStop(0, 'rgba(255,255,255,0.34)');
+  shade.addColorStop(0.45, 'rgba(255,255,255,0)');
+  shade.addColorStop(1, 'rgba(60,30,60,0.3)');
+  g.fillStyle = shade;
+  g.fillRect(x - envRx - 16, envY - envRy - 4, envRx * 2 + 32, envRy * 2 + 16);
+  // The lantern emblem at the envelope's heart.
+  g.fillStyle = 'rgba(255,246,227,0.92)';
+  g.beginPath(); g.arc(x, envY + 6, 37, 0, 7); g.fill();
+  g.fillStyle = '#ffb347';
+  g.beginPath(); g.ellipse(x, envY + 6, 19, 25, 0, 0, 7); g.fill();
+  g.strokeStyle = '#e76f51'; g.lineWidth = 3;
+  g.beginPath(); g.ellipse(x, envY + 6, 10, 25, 0, 0, 7); g.stroke();
+  g.fillStyle = '#7c5233';
+  g.fillRect(x - 11, envY - 23, 22, 6); g.fillRect(x - 11, envY + 29, 22, 6);
+  g.restore();
+  g.strokeStyle = 'rgba(90,40,50,0.45)'; g.lineWidth = 3;
+  g.beginPath();
+  g.moveTo(x - 34, envY + envRy - 8);
+  g.bezierCurveTo(x - envRx - 14, envY + 30, x - envRx + 8, envY - envRy + 26, x, envY - envRy);
+  g.bezierCurveTo(x + envRx - 8, envY - envRy + 26, x + envRx + 14, envY + 30, x + 34, envY + envRy - 8);
+  g.stroke();
+  // Pennant at the crown.
+  g.strokeStyle = '#7c5233'; g.lineWidth = 3.4;
+  g.beginPath(); g.moveTo(x, envY - envRy); g.lineTo(x, envY - envRy - 30); g.stroke();
+  g.fillStyle = '#e63946';
+  g.beginPath();
+  g.moveTo(x, envY - envRy - 30);
+  g.quadraticCurveTo(x + 26, envY - envRy - 24 + Math.sin(time * 6) * 3, x + 40, envY - envRy - 16);
+  g.quadraticCurveTo(x + 20, envY - envRy - 13, x, envY - envRy - 8);
+  g.closePath(); g.fill();
+  // Ropes and burner.
+  g.strokeStyle = 'rgba(90,58,36,0.85)'; g.lineWidth = 3;
+  for (const [rx, bx] of [[-32, -30], [-12, -14], [12, 14], [32, 30]]) {
+    g.beginPath(); g.moveTo(x + rx, envY + envRy - 10); g.lineTo(x + bx, basketY - 26); g.stroke();
+  }
+  if (state.flying || b.alt > 0.04) {
+    const flame = 16 + Math.sin(time * 17) * 5;
+    const grad = g.createRadialGradient(x, basketY - 44, 2, x, basketY - 44, 34);
+    grad.addColorStop(0, 'rgba(255,220,130,0.95)');
+    grad.addColorStop(0.5, 'rgba(255,140,60,0.75)');
+    grad.addColorStop(1, 'rgba(255,110,50,0)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.moveTo(x - 11, basketY - 30);
+    g.quadraticCurveTo(x, basketY - 30 - flame * 2, x + 11, basketY - 30);
+    g.closePath(); g.fill();
+  }
+  g.fillStyle = '#33415c'; g.fillRect(x - 9, basketY - 34, 18, 12);
+  // The keeper peeking over the basket rim while airborne.
+  if (state.flying) {
+    const hy = basketY - 44 + Math.sin(time * 2.2) * 1.6;
+    g.fillStyle = '#2ec4b6';
+    g.beginPath(); g.ellipse(x, hy + 22, 15, 13, 0, 0, 7); g.fill();
+    g.fillStyle = '#e63946';
+    g.beginPath(); g.ellipse(x, hy + 13, 12, 5.5, 0, 0, 7); g.fill();
+    g.fillStyle = '#f6c177';
+    g.beginPath(); g.arc(x, hy, 14, 0, 7); g.fill();
+    for (const s of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(x + s * 12, hy - 8); g.lineTo(x + s * 15, hy - 26);
+      g.lineTo(x + s * 3, hy - 14); g.closePath(); g.fill();
+      g.fillStyle = '#ef7aa0';
+      g.beginPath();
+      g.moveTo(x + s * 10, hy - 10); g.lineTo(x + s * 12, hy - 20);
+      g.lineTo(x + s * 5, hy - 13); g.closePath(); g.fill();
+      g.fillStyle = '#f6c177';
+    }
+    g.fillStyle = '#22303f';
+    g.beginPath(); g.arc(x - 5, hy - 1, 2.1, 0, 7); g.fill();
+    g.beginPath(); g.arc(x + 5, hy - 1, 2.1, 0, 7); g.fill();
+    g.strokeStyle = '#22303f'; g.lineWidth = 1.8;
+    g.beginPath(); g.arc(x, hy + 5, 4, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
+    g.fillStyle = 'rgba(244,143,177,0.65)';
+    g.beginPath(); g.arc(x - 9, hy + 4, 3.4, 0, 7); g.fill();
+    g.beginPath(); g.arc(x + 10, hy + 4, 3.4, 0, 7); g.fill();
+  }
+  // Wicker basket with a lantern hanging off each side.
+  g.fillStyle = '#a9744f';
+  g.beginPath();
+  g.moveTo(x - 36, basketY - 28); g.lineTo(x + 36, basketY - 28);
+  g.lineTo(x + 29, basketY + 22); g.lineTo(x - 29, basketY + 22);
+  g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(90,58,36,0.65)'; g.lineWidth = 2.6;
+  for (const dy of [-16, -3, 10]) {
+    g.beginPath(); g.moveTo(x - 35, basketY + dy); g.lineTo(x + 35, basketY + dy); g.stroke();
+  }
+  for (const dx of [-22, -8, 8, 22]) {
+    g.beginPath(); g.moveTo(x + dx, basketY - 27); g.lineTo(x + dx * 0.85, basketY + 21); g.stroke();
+  }
+  g.fillStyle = '#7c5233'; g.fillRect(x - 39, basketY - 33, 78, 9);
+  for (const s of [-1, 1]) {
+    const lx = x + s * 46, ly = basketY - 6 + Math.sin(time * 3 + s) * 3;
+    g.strokeStyle = '#7c5233'; g.lineWidth = 2.4;
+    g.beginPath(); g.moveTo(x + s * 36, basketY - 26); g.lineTo(lx, ly - 12); g.stroke();
+    const grad = g.createRadialGradient(lx, ly, 2, lx, ly, 40);
+    grad.addColorStop(0, 'rgba(255,205,92,0.8)'); grad.addColorStop(1, 'rgba(255,205,92,0)');
+    g.fillStyle = grad; g.beginPath(); g.arc(lx, ly, 40, 0, 7); g.fill();
+    g.fillStyle = '#ffb347';
+    g.beginPath(); g.ellipse(lx, ly, 10, 13, 0, 0, 7); g.fill();
+  }
+}
+
+/** Golden sky rings hung over the landmarks, waiting for the balloon. */
+function drawSkyRings(g, state, time, view) {
+  const next = state.flying ? nearestSkyRing(state) : null;
+  for (const ring of SKY_RINGS) {
+    if (state.skyRings.includes(ring.id)) continue;
+    const bob = Math.sin(time * 1.6 + ring.x * 0.01) * 8;
+    const cy = ring.y - 205 + bob;
+    if (ring.x < view.left || ring.x > view.right || cy < view.top || cy > view.bottom) continue;
+    const isNext = next && next.ring.id === ring.id;
+    // A soft pillar of light marks the next ring while you are airborne.
+    if (isNext) {
+      const grad = g.createLinearGradient(0, cy, 0, ring.y + 30);
+      grad.addColorStop(0, 'rgba(255,207,92,0.34)');
+      grad.addColorStop(1, 'rgba(255,207,92,0)');
+      g.fillStyle = grad;
+      g.beginPath();
+      g.moveTo(ring.x - 26, cy); g.lineTo(ring.x + 26, cy);
+      g.lineTo(ring.x + 58, ring.y + 30); g.lineTo(ring.x - 58, ring.y + 30);
+      g.closePath(); g.fill();
+    }
+    const glow = g.createRadialGradient(ring.x, cy, 8, ring.x, cy, 96);
+    glow.addColorStop(0, `rgba(255,207,92,${isNext ? 0.5 : 0.3})`);
+    glow.addColorStop(1, 'rgba(255,207,92,0)');
+    g.fillStyle = glow; g.beginPath(); g.arc(ring.x, cy, 96, 0, 7); g.fill();
+    // The hoop itself, with a festival lantern riding its crown.
+    g.strokeStyle = 'rgba(146,96,16,0.9)'; g.lineWidth = 13;
+    g.beginPath(); g.ellipse(ring.x, cy, 56, 68, 0, 0, 7); g.stroke();
+    g.strokeStyle = '#ffcf5c'; g.lineWidth = 9;
+    g.beginPath(); g.ellipse(ring.x, cy, 56, 68, 0, 0, 7); g.stroke();
+    g.strokeStyle = 'rgba(255,248,220,0.95)'; g.lineWidth = 3.4;
+    g.beginPath(); g.ellipse(ring.x, cy, 56, 68, 0, Math.PI * 1.05, Math.PI * 1.75); g.stroke();
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2 + time * 0.7;
+      g.fillStyle = '#fff3c4';
+      g.beginPath();
+      g.arc(ring.x + Math.cos(a) * 56, cy + Math.sin(a) * 68, 3.6, 0, 7); g.fill();
+    }
+    g.fillStyle = '#ffb347';
+    g.beginPath(); g.ellipse(ring.x, cy - 84, 11, 14, 0, 0, 7); g.fill();
+    g.strokeStyle = '#e76f51'; g.lineWidth = 2;
+    g.beginPath(); g.ellipse(ring.x, cy - 84, 5.5, 14, 0, 0, 7); g.stroke();
+    if (isNext) {
+      g.font = `bold 19px ${FONT}`; g.textAlign = 'center';
+      g.strokeStyle = 'rgba(34,48,63,0.85)'; g.lineWidth = 5;
+      g.strokeText(`⭕ ${ring.name}`, ring.x, cy - 112);
+      g.fillStyle = '#fff6e3';
+      g.fillText(`⭕ ${ring.name}`, ring.x, cy - 112);
+    }
+  }
+}
+
 /** The whole world view for one frame. */
 export function drawWorld(g, view, state, scenery, time) {
   const { camX, camY, zoom, width, height } = view;
@@ -1029,6 +1325,8 @@ export function drawWorld(g, view, state, scenery, time) {
   const top = camY - height / zoom / 2 - 220, bottom = camY + height / zoom / 2 + 120;
   g.drawImage(terrain, 0, 0);
   drawWaterLife(g, time, darkness);
+  if (BALLOON_DOCK.x > left && BALLOON_DOCK.x < right &&
+      BALLOON_DOCK.y > top && BALLOON_DOCK.y < bottom) drawBalloonDock(g, time);
   drawRoute(g, state.route, time);
   // Pickups bobbing over the ground.
   for (const item of state.pickups) {
@@ -1104,12 +1402,15 @@ export function drawWorld(g, view, state, scenery, time) {
         colour: '#2ec4b6', facing: Math.cos(state.riding.angle) >= 0 ? 1 : -1,
         moving: false, time, isPlayer: true });
     } });
-  } else {
+  } else if (!state.flying) {
     drawables.push({ y: p.y, draw: () => drawCharacter(g, p.x, p.y, {
       colour: '#2ec4b6', facing: p.facing, moving: p.moving, time, isPlayer: true }) });
   }
   drawables.sort((a, b) => a.y - b.y);
   for (const d of drawables) d.draw();
+  // The sky layer: rings and the balloon float over rooftops and treetops.
+  drawSkyRings(g, state, time, { left, right, top, bottom });
+  drawBalloon(g, state, time, darkness);
   drawFishingLine(g, state, time);
   drawAmbientLife(g, view, state, time, darkness);
   // Lantern flare ring.
@@ -1175,6 +1476,8 @@ function drawNightGlows(g, view, state, scenery, time, darkness) {
       glow(fire.x, fire.y - 22, 170, 0.27 * strength);
     }
   }
+  // The balloon's envelope lanterns, docked or drifting overhead.
+  glow(state.balloon.x, state.balloon.y - state.balloon.alt * 205 - 178, 190, 0.3 * strength);
   // The keeper's lantern: the warm pool the player walks in.
   const p = state.player;
   const lx = state.riding ? p.x : p.x + p.facing * 24;

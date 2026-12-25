@@ -4,13 +4,15 @@
 // render.js draws the world and hud.js draws everything over it.
 import { WORLD, DAY_SECONDS, WALK_SPEED, SPRINT_SPEED, CART_MAX_SPEED,
   BOAT_MAX_SPEED, INTERACT_RADIUS, FLARE_RADIUS } from './config.js';
-import { buildScenery, collideWorld, findRoute, nearestRoadDistance, inLake } from './world.js';
+import { buildScenery, collideWorld, findRoute, nearestRoadDistance, inLake, inPond, onBridge } from './world.js';
+import { BALLOON_DOCK, BOARD_RADIUS, SKY_RINGS, RING_REWARD, makeBalloon,
+  nearestSkyRing, inDeepWater, resolveLanding } from './balloon.js';
 import { CHAPTERS, SHRINES, FIREFLY_SPOTS, GEAR_SPOTS, SHARD_SPOTS, objectiveTarget } from './quests.js';
 import { VILLAGERS, makeVehicles, makeWisps, stepEntities } from './entities.js';
 import { buildTerrain, drawWorld, darknessAt, landmarkNameAt } from './render.js';
 import { FISHING_SPOTS, CAMPFIRES, ACHIEVEMENTS, rollFish, speciesById, speciesKnown, BITE_WINDOW } from './fishing.js';
 import { drawQuestTracker, drawCompass, drawMinimap, drawBigMap, drawStatusBars,
-  drawControlsHint, drawPrompt, drawDialogue, drawBanner, drawTitle, drawHelp,
+  drawControlsHint, drawPrompt, drawDialogue, drawBanner, drawTitle, drawHelp, drawGuideCard,
   drawPause, drawVictory, drawJournal, drawCatchCard, drawFishingMeter, hitButton } from './hud.js';
 import { installInput, keys, moveAxis, wasPressed, endFrame, mouse } from './input.js';
 import { ensureAudio, playPickup, playCoin, playFanfare, playFlare, playHurt,
@@ -51,10 +53,12 @@ function freshState() {
     discovered: ['village'], hearts: 5, stamina: 1,
     dayPhase: 0.32, weather: 'petals', weatherTimer: 50,
     camX: 700, camY: 1520, zoom: 0.95, route: null, routeTimer: 0,
-    dialogue: null, banner: null, floaters: [], events: [],
+    dialogue: null, banner: null, bannerQueue: [], floaters: [], events: [],
     flareTimer: 0, flareCooldown: 0, hurtCooldown: 0, flash: 0,
     fishBag: [], fishCodex: {}, fishTotal: 0, mealsCooked: 0, mealBuff: 0,
     wispsScattered: 0, achievements: [], fishing: null, catchCard: null,
+    balloon: makeBalloon(), flying: false, skyRings: [], flights: 0,
+    hasCast: false, seenMap: false, guideRewarded: false, guideTimer: 0,
     playSeconds: 0, saveTimer: 0, prompt: '', nearPlace: 'village',
   };
 }
@@ -65,7 +69,20 @@ if (shot) stageShot(shot, state);
 
 function persist() { if (!shot) saveGame(state); }
 function announce(message) { status.textContent = message; }
-function banner(icon, title, sub = '') { state.banner = { icon, title, sub, life: 3.4 }; }
+// Banners queue instead of overwriting: boarding the balloon raises the
+// controls banner and the First Flight honour in the same breath, and the
+// twelfth sky ring raises its banner and Keeper of the Sky together — with
+// a single slot the honour always buried the message that came first, which
+// for a first flight was the steering instructions. First raised, first
+// shown; a banner raised while another is nearly done replaces it as before.
+function banner(icon, title, sub = '') {
+  const next = { icon, title, sub, life: 3.4 };
+  if (!shot && state.banner && state.banner.life > 0.5) {
+    if (state.bannerQueue.length < 4) state.bannerQueue.push(next);
+    return;
+  }
+  state.banner = next;
+}
 function floater(x, y, text) { state.floaters.push({ x, y, text, life: 1.6 }); }
 
 function advanceChapter() {
@@ -87,7 +104,7 @@ function talkTo(villager) {
   const chapter = state.chapter;
   const say = (line) => { state.dialogue = { name: villager.name, line }; };
   if (villager.id === 'elder' && chapter === 0) {
-    say('The festival lanterns went dark, keeper. Gather 5 fireflies in Pinewood Hollow, north of here.');
+    say('The festival lanterns went dark, keeper. Gather 5 fireflies in Pinewood Hollow, north of here — and mind, the balloon east of the village flies if your paws tire (G).');
     advanceChapter(); return;
   }
   if (villager.id === 'elder' && chapter === 1 && state.fireflies >= 5) {
@@ -172,6 +189,7 @@ function castWait() {
   return (1.7 + Math.random() * 2.6) * (eager ? 0.72 : 1);
 }
 function startFishing(spot) {
+  state.hasCast = true;
   state.fishing = { spotId: spot.id, spotName: spot.name, phase: 'waiting', timer: castWait() };
   state.player.facing = spot.castX >= state.player.x ? 1 : -1;
   state.player.angle = Math.atan2(spot.castY - state.player.y, spot.castX - state.player.x);
@@ -311,9 +329,114 @@ function toggleRide() {
   }
 }
 
+// ---- the festival balloon and the sky rings --------------------------------
+function toggleBalloon() {
+  const p = state.player, b = state.balloon;
+  if (state.flying) {
+    // The lake bridge is dry decking, not water: landing on it is allowed.
+    if (!onBridge(b.x, b.y) && (inLake(b.x, b.y, -30) || inPond(b.x, b.y, -10))) {
+      floater(b.x, b.y - 240, '🎈 Too wet to land here — find dry ground');
+      playSplash();
+      return;
+    }
+    state.flying = false;
+    b.vx = 0; b.vy = 0;
+    // Settle out of any solid centre and set the keeper down where the
+    // balloon can always be boarded again (see resolveLanding).
+    const settled = resolveLanding(b.x, b.y, scenery.props);
+    b.x = settled.x; b.y = settled.y;
+    p.x = settled.px; p.y = settled.py;
+    playCoin();
+    banner('🎈', 'Touchdown', `Sky rings threaded: ${state.skyRings.length}/12 · G beside the balloon to fly again`);
+    announce('You land the festival balloon and climb out of the basket.');
+    persist();
+    return;
+  }
+  if (state.riding || state.dialogue) return;
+  if (distance(p.x, p.y, b.x, b.y) > BOARD_RADIUS) return;
+  state.fishing = null;
+  state.flying = true;
+  state.flights += 1;
+  p.x = b.x; p.y = b.y;
+  playFlare();
+  banner('🎈', 'The Festival Balloon',
+    `WASD to steer · thread the gold sky rings (${state.skyRings.length}/12) · G to land`);
+  announce('You climb into the festival balloon. Steer with WASD, thread the golden sky rings, press G to land.');
+  checkAchievements();
+  persist();
+}
+
+function stepBalloon(dt, time) {
+  const b = state.balloon, p = state.player;
+  // Altitude eases up on take-off and settles back down after landing, so
+  // the envelope visibly rises over the rooftops instead of teleporting.
+  const targetAlt = state.flying ? 1 : 0;
+  b.alt += clamp(targetAlt - b.alt, -dt * 0.55, dt * 0.45);
+  if (!state.flying) return;
+  const [ax, ay] = moveAxis();
+  // A gentle valley breeze pushes the balloon east unless you steer against it.
+  const windX = 26 + Math.sin(time * 0.23) * 14;
+  const windY = Math.cos(time * 0.19) * 10;
+  const ease = Math.min(1, dt * 1.7);
+  b.vx += (ax * 445 + windX - b.vx) * ease;
+  b.vy += (ay * 445 + windY - b.vy) * ease;
+  b.x = clamp(b.x + b.vx * dt, 90, WORLD.width - 90);
+  b.y = clamp(b.y + b.vy * dt, 90, WORLD.height - 90);
+  if (Math.hypot(b.vx, b.vy) > 30) {
+    b.angle = Math.atan2(b.vy, b.vx);
+    p.facing = b.vx >= 0 ? 1 : -1;
+  }
+  p.x = b.x; p.y = b.y; p.angle = b.angle; p.moving = true;
+  // Threading a ring: close enough to its centre while properly airborne.
+  if (b.alt < 0.55) return;
+  for (const ring of SKY_RINGS) {
+    if (state.skyRings.includes(ring.id)) continue;
+    if (distance(b.x, b.y, ring.x, ring.y) > 92) continue;
+    state.skyRings.push(ring.id);
+    state.coins += RING_REWARD;
+    playCatch();
+    floater(ring.x, ring.y - 150, `⭕ ${ring.name} +${RING_REWARD} 🪙`);
+    state.catchCard = {
+      icon: '⭕', life: 3.6,
+      title: `${ring.name} threaded!`,
+      sub: state.skyRings.length >= 12
+        ? 'All 12 sky rings — Keeper of the Sky!'
+        : `Sky rings ${state.skyRings.length}/12 · next ring glows on the map (M)`,
+    };
+    if (state.skyRings.length >= 12) {
+      banner('🌤️', 'All 12 sky rings!', 'The whole valley glows beneath you');
+    }
+    announce(`You thread the ${ring.name}. ${state.skyRings.length} of 12 sky rings.`);
+    checkAchievements();
+    persist();
+  }
+}
+
+/** The keeper's first steps: four small things that show off the whole game. */
+function guideStepsDone() {
+  return [
+    state.chapter >= 1,
+    state.hasCast || state.fishTotal >= 1,
+    state.flights >= 1,
+    state.seenMap,
+  ];
+}
+function stepGuide(dt) {
+  if (state.guideTimer > 0) state.guideTimer -= dt;
+  if (state.guideRewarded || shot) return;
+  if (!guideStepsDone().every(Boolean)) return;
+  state.guideRewarded = true;
+  state.guideTimer = 0;
+  state.coins += 40;
+  banner('🏮', 'Keeper’s first steps complete', '+40 🪙 · the whole valley is yours now');
+  playFanfare();
+  persist();
+}
+
 function stepPlayer(dt) {
   const p = state.player;
   const [ax, ay] = moveAxis();
+  if (state.flying) { setEngine(0, false); return; }
   if (state.riding) {
     const v = state.riding;
     const maxSpeed = v.kind === 'boat' ? BOAT_MAX_SPEED : CART_MAX_SPEED;
@@ -410,8 +533,44 @@ function startJourney(continueSave) {
       wispsScattered: saved.wispsScattered ?? 0,
       achievements: Array.isArray(saved.achievements) ? saved.achievements : [],
       hearts: clamp(saved.hearts ?? 5, 1, 5),
+      // Balloon fields default cleanly for saves from before it existed.
+      skyRings: Array.isArray(saved.skyRings)
+        ? [...new Set(saved.skyRings.filter((id) => SKY_RINGS.some((r) => r.id === id)))] : [],
+      flights: saved.flights ?? 0,
+      hasCast: Boolean(saved.hasCast), seenMap: Boolean(saved.seenMap),
+      guideRewarded: Boolean(saved.guideRewarded),
     });
+    state.balloon.x = clamp(saved.balloonX ?? BALLOON_DOCK.x, 90, WORLD.width - 90);
+    state.balloon.y = clamp(saved.balloonY ?? BALLOON_DOCK.y, 90, WORLD.height - 90);
+    state.guideTimer = state.guideRewarded ? 0 : 120;
     state.player.x = saved.x ?? 700; state.player.y = saved.y ?? 1600;
+    // A save made mid-flight stores keeper and balloon at the same spot, so
+    // Continue used to set the keeper down standing in Mirror Lake with the
+    // balloon beside them. New saves record `flying` and resume airborne;
+    // older saves are recognised by the keeper standing in deep water next
+    // to the balloon, and resume airborne the same way. A keeper in deep
+    // water far from the balloon was on the boat (vehicles are not saved):
+    // set them on the nearest shore instead. A balloon left over deep water
+    // with nobody aboard (a mid-flight collapse did that) returns to its
+    // dock rather than stranding there for good.
+    const balloonNear = distance(state.player.x, state.player.y,
+      state.balloon.x, state.balloon.y) <= BOARD_RADIUS;
+    if (saved.flying || (inDeepWater(state.player.x, state.player.y) && balloonNear)) {
+      state.flying = true;
+      state.balloon.alt = 1;
+      state.player.x = state.balloon.x; state.player.y = state.balloon.y;
+    } else {
+      if (inDeepWater(state.player.x, state.player.y)) {
+        [state.player.x, state.player.y] =
+          collideWorld(state.player.x, state.player.y, 16, scenery.props, 'foot');
+        if (inDeepWater(state.player.x, state.player.y)) {
+          state.player.x = BALLOON_DOCK.x; state.player.y = BALLOON_DOCK.y;
+        }
+      }
+      if (inDeepWater(state.balloon.x, state.balloon.y)) {
+        state.balloon.x = BALLOON_DOCK.x; state.balloon.y = BALLOON_DOCK.y;
+      }
+    }
     // Shards already counted stay collected.
     let toHide = state.shards;
     for (const item of state.pickups) {
@@ -419,6 +578,7 @@ function startJourney(continueSave) {
     }
     banner('🏮', 'Welcome back, keeper', CHAPTERS[state.chapter]?.title || 'Free roam');
   } else {
+    state.guideTimer = 180;
     banner('🏮', 'Lantern Village', 'Talk to Elder Maro by the great lantern');
   }
   state.camX = state.player.x; state.camY = state.player.y;
@@ -441,7 +601,10 @@ function handleButtons() {
 }
 
 function update(dt, time) {
-  if (state.banner && !shot) state.banner.life -= dt;
+  if (state.banner && !shot) {
+    state.banner.life -= dt;
+    if (state.banner.life <= 0) state.banner = state.bannerQueue.shift() || null;
+  }
   if (state.catchCard && !shot) state.catchCard.life -= dt;
   state.floaters = state.floaters.filter((f) => (f.life -= dt) > 0);
   for (const f of state.floaters) f.y -= 42 * dt;
@@ -472,8 +635,8 @@ function update(dt, time) {
     state.weatherTimer = 55 + Math.random() * 60;
     state.weather = ['clear', 'petals', 'clear', 'rain'][Math.floor(Math.random() * 4)];
   }
-  if (wasPressed('m')) { state.mapOpen = !state.mapOpen; state.journalOpen = false; }
-  if (wasPressed('b', 'j')) { state.journalOpen = !state.journalOpen; state.mapOpen = false; }
+  if (wasPressed('m')) { state.mapOpen = !state.mapOpen; state.journalOpen = false; state.seenMap = true; }
+  if (wasPressed('b', 'j')) { state.journalOpen = !state.journalOpen; state.mapOpen = false; state.seenMap = true; }
   if (wasPressed('escape')) {
     if (state.mapOpen) state.mapOpen = false;
     else if (state.journalOpen) state.journalOpen = false;
@@ -494,10 +657,13 @@ function update(dt, time) {
     endFrameSoon();
     return;
   }
-  if (wasPressed('f')) toggleRide();
-  const interact = state.riding ? null : nearestInteract();
-  const fishSpot = state.riding ? null : nearestFishingSpot();
-  const campfire = state.riding ? null : nearestCampfire();
+  if (wasPressed('f') && !state.flying) toggleRide();
+  if (wasPressed('g')) toggleBalloon();
+  const interact = state.riding || state.flying ? null : nearestInteract();
+  const fishSpot = state.riding || state.flying ? null : nearestFishingSpot();
+  const campfire = state.riding || state.flying ? null : nearestCampfire();
+  const nearBalloon = !state.flying && !state.riding &&
+    distance(state.player.x, state.player.y, state.balloon.x, state.balloon.y) <= BOARD_RADIUS;
   // A fishing bank's Q hint leads; an overlapping E interaction (the harbour
   // shrine stands 52px from its dock) rides along on a second line instead
   // of hiding the Q hint — or being hidden by it. A campfire interact is
@@ -506,8 +672,13 @@ function update(dt, time) {
     ? `Q · Fish at ${fishSpot.name}${campfire ? '   ·   C · Cook' : ''}` +
       (interact && interact.kind !== 'campfire' ? `\n${interact.label}` : '')
     : '';
-  state.prompt = state.riding ? 'F · Get out'
+  const nextRing = state.flying ? nearestSkyRing(state) : null;
+  state.prompt = state.flying
+    ? `G · Land the balloon${nextRing
+      ? `   ·   ⭕ ${nextRing.ring.name} ${Math.round(nextRing.d / 10)} m` : '   ·   ⭕ all 12 rings threaded!'}`
+    : state.riding ? 'F · Get out'
     : state.fishing ? ''
+    : nearBalloon ? 'G · Ride the festival balloon 🎈'
     : fishSpot ? fishPrompt
     : interact ? interact.label
     : campfire ? (state.fishBag.length ? `C · Cook at the ${campfire.name}` : `🔥 ${campfire.name} — catch a fish first`)
@@ -523,7 +694,7 @@ function update(dt, time) {
   state.mealBuff = Math.max(0, state.mealBuff - dt);
   state.flareCooldown = Math.max(0, state.flareCooldown - dt);
   state.flareTimer = Math.max(0, state.flareTimer - dt);
-  if (wasPressed(' ') && state.flareCooldown <= 0 && !state.riding) {
+  if (wasPressed(' ') && state.flareCooldown <= 0 && !state.riding && !state.flying) {
     state.flareCooldown = 0.9; state.flareTimer = 0.45;
     playFlare();
     for (const w of state.wisps) {
@@ -540,7 +711,7 @@ function update(dt, time) {
   }
   // Screenshot scenes hold their staged moment however long the capture
   // takes: no driving off, no wandering into frame, no banner overwrites.
-  if (!shot) stepPlayer(dt);
+  if (!shot) { stepPlayer(dt); stepBalloon(dt, time); stepGuide(dt); }
   state.hurtCooldown = Math.max(0, state.hurtCooldown - dt);
   if (!shot) stepEntities(state, dt, darknessAt(state.dayPhase));
   for (const event of state.events.splice(0)) {
@@ -552,16 +723,23 @@ function update(dt, time) {
   if (state.hearts <= 0) {
     state.hearts = 5;
     state.riding = null;
+    // Collapsing mid-flight over deep water would strand the balloon there
+    // with no way back aboard; it drifts home to its dock instead.
+    if (state.flying && inDeepWater(state.balloon.x, state.balloon.y)) {
+      state.balloon.x = BALLOON_DOCK.x; state.balloon.y = BALLOON_DOCK.y;
+      state.balloon.vx = 0; state.balloon.vy = 0;
+    }
+    state.flying = false;
     state.player.x = 700; state.player.y = 1600;
     banner('🏮', 'You wake in Lantern Village', 'The lanterns kept you safe');
   }
   if (!shot) {
-    stepPickups();
+    if (!state.flying) stepPickups();
     stepDiscovery();
   }
   checkAchievements();
   if (!shot) {
-    const targetZoom = state.riding ? 0.8 : 0.95;
+    const targetZoom = state.flying ? 0.58 : state.riding ? 0.8 : 0.95;
     state.zoom += (targetZoom - state.zoom) * Math.min(1, dt * 3);
     state.camX += (state.player.x - state.camX) * Math.min(1, dt * 4.5);
     state.camY += (state.player.y - state.camY) * Math.min(1, dt * 4.5);
@@ -604,6 +782,7 @@ function drawHud(time) {
   if (state.mapOpen) { drawBigMap(g, state, width, height); return; }
   if (state.journalOpen) { drawJournal(g, state, width, height); return; }
   drawQuestTracker(g, state, width);
+  drawGuideCard(g, state, width);
   drawCompass(g, state, width);
   drawMinimap(g, state, width);
   drawStatusBars(g, state, height);

@@ -105,4 +105,10 @@ export const ACHIEVEMENTS = [
     detail: 'Scatter 10 shadow wisps', check: (s) => s.wispsScattered >= 10 },
   { id: 'festival', icon: '🎆', name: 'The Festival Returns', reward: 150,
     detail: 'Relight the great lantern', check: (s) => s.chapter >= 6 },
+  { id: 'first-flight', icon: '🎈', name: 'First Flight', reward: 40,
+    detail: 'Ride the festival balloon (G at its dock)', check: (s) => (s.flights || 0) >= 1 },
+  { id: 'ring-keeper', icon: '⭕', name: 'Ring Keeper', reward: 90,
+    detail: 'Thread 6 golden sky rings by balloon', check: (s) => (s.skyRings?.length || 0) >= 6 },
+  { id: 'sky-keeper', icon: '🌤️', name: 'Keeper of the Sky', reward: 220,
+    detail: 'Thread all 12 golden sky rings', check: (s) => (s.skyRings?.length || 0) >= 12 },
 ];

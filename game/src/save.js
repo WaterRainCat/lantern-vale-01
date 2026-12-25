@@ -13,6 +13,9 @@ export function saveGame(state) {
       fishBag: state.fishBag, fishCodex: state.fishCodex, fishTotal: state.fishTotal,
       mealsCooked: state.mealsCooked, wispsScattered: state.wispsScattered,
       achievements: state.achievements, hearts: state.hearts,
+      skyRings: state.skyRings, flights: state.flights, flying: Boolean(state.flying),
+      balloonX: Math.round(state.balloon.x), balloonY: Math.round(state.balloon.y),
+      hasCast: state.hasCast, seenMap: state.seenMap, guideRewarded: state.guideRewarded,
     }));
   } catch { /* storage unavailable: the journey simply is not kept */ }
 }

@@ -20,7 +20,9 @@ export const VILLAGERS = [
   { id: 'mabel', name: 'Mabel', x: 610, y: 760, home: [610, 760], colour: '#7fc97f', hat: '🍄',
     lines: ['Fireflies love the deep pine shade.', 'Star trout hide in Pinewood Pond, west of here.'] },
   { id: 'toby', name: 'Toby', x: 1520, y: 1620, home: [1520, 1620], colour: '#f4d35e', hat: '🪁',
-    lines: ['I raced the cart to the harbour once. Once.', 'Press M any time to see the whole valley map.'] },
+    lines: ['I raced the cart to the harbour once. Once.',
+      'The festival balloon docks east of the village — G to ride it, then thread the gold sky rings!',
+      'Press M any time to see the whole valley map.'] },
   { id: 'rosa', name: 'Rosa the Baker', x: 782, y: 1492, home: [782, 1492], colour: '#e63946', hat: '🧁',
     lines: ['Festival buns, still warm! The lantern strings go up at dusk.',
       'A cooked fish by the campfire beats any bun after a long road.'] },
@@ -82,7 +84,7 @@ export function stepEntities(state, dt, darkness) {
     const speed = hunting ? 128 : 46;
     w.x += ((tx - w.x) / td) * speed * dt;
     w.y += ((ty - w.y) / td) * speed * dt;
-    if (hunting && d < 44 && state.hurtCooldown <= 0 && !state.riding) {
+    if (hunting && d < 44 && state.hurtCooldown <= 0 && !state.riding && !state.flying) {
       state.hearts -= 1;
       state.hurtCooldown = 1.2;
       state.flash = 0.35;

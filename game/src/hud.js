@@ -5,6 +5,7 @@ import { LANDMARKS } from './world.js';
 import { CHAPTERS, objectiveText, objectiveTarget } from './quests.js';
 import { FISH_SPECIES, FISHING_SPOTS, CAMPFIRES, ACHIEVEMENTS, speciesKnown, BITE_WINDOW } from './fishing.js';
 import { terrainCanvas, mapCanvas } from './render.js';
+import { BALLOON_DOCK, BOARD_RADIUS, SKY_RINGS, nearestSkyRing } from './balloon.js';
 import { clamp } from './random.js';
 
 export function panel(g, x, y, w, h, r = 16) {
@@ -29,7 +30,7 @@ export function drawQuestTracker(g, state, width) {
   const chapter = CHAPTERS[state.chapter];
   const narrow = width < NARROW_HUD;
   const w = narrow ? TRACKER_NARROW_W : 424;
-  panel(g, 18, 18, w, 96);
+  panel(g, 18, 18, w, 122);
   const shortTitle = chapter ? chapter.title.split('· ')[1] : 'Free Roam';
   const target = objectiveTarget(state);
   const dist = target
@@ -68,6 +69,71 @@ export function drawQuestTracker(g, state, width) {
   lines.slice(0, 2).forEach((l, i) =>
     text(g, l, 38, narrow ? 76 + i * 22 : 78 + i * 24, narrow ? 15 : 17));
   if (dist) text(g, dist, 18 + w - 18, 50, 17, COLOURS.gold, 'right', true);
+  // A "nearby discoveries" line under the quest, so the valley's side
+  // content — balloon, sky rings, fishing — is visible from the first minute
+  // instead of hiding behind the main quest.
+  const metres = (x, y) => Math.round(Math.hypot(x - state.player.x, y - state.player.y) / 10);
+  // The (G) hint only appears when G would actually board: on foot, not in
+  // dialogue, and inside the boarding radius. Far away or at a vehicle's
+  // wheel it read as a promise the key could not keep.
+  const canBoard = !state.flying && !state.riding && !state.dialogue &&
+    Math.hypot(state.balloon.x - state.player.x, state.balloon.y - state.player.y) <= BOARD_RADIUS;
+  let nearby;
+  if (state.flying) {
+    const next = nearestSkyRing(state);
+    nearby = next
+      ? `🎈 Airborne · ⭕ ${next.ring.name} ${metres(next.ring.x, next.ring.y)} m · rings ${state.skyRings.length}/12`
+      : '🎈 Airborne · ⭕ all 12 sky rings threaded!';
+  } else if (state.skyRings.length < 12) {
+    const dockD = metres(state.balloon.x, state.balloon.y);
+    nearby = `✦ Nearby: 🎈 balloon ${dockD} m${canBoard ? ' (G)' : ''} · ⭕ sky rings ${state.skyRings.length}/12 · 🎣 fish · B journal`;
+  } else {
+    const dockD = metres(state.balloon.x, state.balloon.y);
+    nearby = canBoard
+      ? '✦ Nearby: 🎈 balloon (G) · 🎣 fish · 🍲 cook · B journal'
+      : `✦ Nearby: 🎈 balloon ${dockD} m · 🎣 fish · 🍲 cook · B journal`;
+  }
+  let nearbySize = narrow ? 13.5 : 15;
+  g.font = `bold ${nearbySize}px ${FONT}`;
+  if (g.measureText(nearby).width > w - 40) {
+    nearbySize = Math.max(11, nearbySize * (w - 40) / g.measureText(nearby).width);
+  }
+  text(g, nearby, 38, 128, nearbySize, '#a0e6ff', 'left', true);
+}
+
+/**
+ * The keeper's first steps: a small checklist under the quest tracker for
+ * the opening minutes, ticking off talking, fishing, flying and opening the
+ * map — the four things that show a new player how much game there is.
+ */
+export function drawGuideCard(g, state, width) {
+  if (!state.guideTimer || state.guideTimer <= 0 || state.guideRewarded) return;
+  const steps = [
+    [state.chapter >= 1, 'Talk to Elder Maro (E)'],
+    [state.hasCast || state.fishTotal >= 1, 'Cast a line at a 🎣 bank (Q)'],
+    [state.flights >= 1, 'Ride the 🎈 balloon east of the plaza (G)'],
+    [state.seenMap, 'Open the valley map / journal (M / B)'],
+  ];
+  if (steps.every(([done]) => done)) return;
+  const narrow = width < NARROW_HUD;
+  const w = narrow ? TRACKER_NARROW_W : 424;
+  const alpha = clamp(state.guideTimer, 0, 1);
+  g.save(); g.globalAlpha = alpha;
+  panel(g, 18, 188, w, 128);
+  text(g, '🏮 Keeper’s first steps', 38, 216, 16.5, COLOURS.gold, 'left', true);
+  text(g, '+40 🪙', 18 + w - 18, 216, 15, COLOURS.gold, 'right', true);
+  steps.forEach(([done, label], i) => {
+    const y = 242 + i * 19;
+    text(g, done ? '✅' : '○', 40, y, 14.5, COLOURS.paper, 'left');
+    let size = narrow ? 13.5 : 15;
+    g.font = `${size}px ${FONT}`;
+    if (g.measureText(label).width > w - 76) {
+      size = Math.max(11, size * (w - 76) / g.measureText(label).width);
+    }
+    text(g, label, 66, y, size,
+      done ? 'rgba(255,246,227,0.55)' : COLOURS.paper, 'left', !done);
+  });
+  g.restore();
 }
 
 export function drawCompass(g, state, width) {
@@ -173,6 +239,13 @@ function drawMapContents(g, state, x, y, w, h, labels) {
     for (const fire of CAMPFIRES) {
       text(g, '🔥', x + fire.x * sx, y + fire.y * sy + 7, 17, '#fff6e3', 'center');
     }
+    // Unthreaded sky rings as gold hoops, and the balloon where it waits.
+    for (const ring of SKY_RINGS) {
+      if (state.skyRings.includes(ring.id)) continue;
+      g.strokeStyle = '#ffbe2e'; g.lineWidth = 2.6;
+      g.beginPath(); g.arc(x + ring.x * sx, y + ring.y * sy, 7, 0, 7); g.stroke();
+    }
+    text(g, '🎈', x + state.balloon.x * sx, y + state.balloon.y * sy + 8, 21, '#fff6e3', 'center');
   }
   const target = objectiveTarget(state);
   if (target) text(g, '⭐', x + target[0] * sx, y + target[1] * sy + 7, labels ? 26 : 17, '#ffcf5c', 'center');
@@ -218,6 +291,21 @@ export function drawMinimap(g, state, width) {
     g.fillStyle = l.tint; g.strokeStyle = '#22303f'; g.lineWidth = 2;
     g.beginPath(); g.arc(mx, my, 7, 0, 7); g.fill(); g.stroke();
   }
+  for (const ring of SKY_RINGS) {
+    if (state.skyRings.includes(ring.id)) continue;
+    const mx = cx + (ring.x - state.player.x) * scale;
+    const my = cy + (ring.y - state.player.y) * scale;
+    if (Math.hypot(mx - cx, my - cy) > r - 10) continue;
+    g.strokeStyle = '#ffbe2e'; g.lineWidth = 2.4;
+    g.beginPath(); g.arc(mx, my, 5.5, 0, 7); g.stroke();
+  }
+  {
+    const mx = cx + (state.balloon.x - state.player.x) * scale;
+    const my = cy + (state.balloon.y - state.player.y) * scale;
+    if (Math.hypot(mx - cx, my - cy) <= r - 12) {
+      text(g, '🎈', mx, my + 7, 17, '#fff6e3', 'center');
+    }
+  }
   const target = objectiveTarget(state);
   if (target) {
     const mx = cx + (target[0] - state.player.x) * scale;
@@ -245,7 +333,7 @@ export function drawMinimap(g, state, width) {
 
 export function drawBigMap(g, state, width, height) {
   g.fillStyle = 'rgba(16,24,38,0.88)'; g.fillRect(0, 0, width, height);
-  const legend = '⭐ quest route   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire   ·   ➤ you      M / Esc to close';
+  const legend = '⭐ quest route   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire   ·   🎈 balloon   ·   ⭕ sky ring   ·   ➤ you      M / Esc to close';
   g.font = `16.5px ${FONT}`;
   const legendW = g.measureText(legend).width;
   // The one-line legend is wider than the panel on small windows (it spilled
@@ -265,10 +353,18 @@ export function drawBigMap(g, state, width, height) {
   g.strokeStyle = COLOURS.panelEdge; g.lineWidth = 3;
   g.beginPath(); g.roundRect(x, y, w, h, 12); g.stroke();
   if (twoLine) {
-    text(g, '⭐ quest route   ·   ● landmark   ·   🎣 fishing',
-      width / 2, y + h + 28, 16.5, COLOURS.paper, 'center');
-    text(g, '🔥 campfire   ·   ➤ you      M / Esc to close',
-      width / 2, y + h + 52, 16.5, COLOURS.paper, 'center');
+    const legendLines = [
+      '⭐ quest route   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire',
+      '🎈 balloon   ·   ⭕ sky ring   ·   ➤ you      M / Esc to close',
+    ];
+    legendLines.forEach((line, i) => {
+      let size = 16.5;
+      g.font = `${size}px ${FONT}`;
+      if (g.measureText(line).width > w + 12) {
+        size = Math.max(12, size * (w + 12) / g.measureText(line).width);
+      }
+      text(g, line, width / 2, y + h + 28 + i * 24, size, COLOURS.paper, 'center');
+    });
   } else {
     text(g, legend, width / 2, y + h + 30, 16.5, COLOURS.paper, 'center');
   }
@@ -288,22 +384,29 @@ export function drawStatusBars(g, state, height) {
   g.fillStyle = state.mealBuff > 0 ? '#ffbe2e' : '#2ec4b6';
   g.beginPath(); g.roundRect(38, height - 56, 176 * clamp(state.stamina, 0, 1), 13, 7); g.fill();
   const clock = ['🌅 Dawn', '☀️ Day', '🌇 Dusk', '🌙 Night'][Math.floor(((state.dayPhase + 0.125) % 1) * 4)];
-  text(g, clock, 226, height - 44, 16);
+  text(g, clock, 224, height - 44, 15.5);
+  text(g, `⭕ ${state.skyRings.length}/12`, 298, height - 44, 15.5, COLOURS.gold, 'left', true);
   if (state.mealBuff > 0) {
-    text(g, `🍲 ${Math.ceil(state.mealBuff)}s`, 312, height - 44, 16, COLOURS.gold, 'left', true);
-  } else {
-    text(g, `📖 ${speciesKnown(state)}/8`, 316, height - 44, 16, 'rgba(255,246,227,0.85)');
+    text(g, `🍲 ${Math.ceil(state.mealBuff)}s`, 356, height - 44, 14, COLOURS.gold, 'right', true);
   }
 }
 
 export function drawControlsHint(g, state, width, height) {
-  const lines = state.riding
+  const lines = state.flying
+    ? [`🎈 Festival Balloon · sky rings ${state.skyRings.length}/12`,
+       'WASD steer · thread ⭕ rings · G land']
+    : state.riding
     ? [`🚗 ${state.riding.name} · ${Math.abs(Math.round(state.riding.speed / 6))} km/h`,
        'W/S drive · A/D steer · F get out']
     : ['WASD move · Shift sprint · Space flare',
-       'E talk · Q fish · C cook · B journal · M map'];
+       'E talk · Q fish · C cook · G balloon · B journal · M map'];
   panel(g, width - 348, height - 92, 330, 74);
-  lines.forEach((l, i) => text(g, l, width - 183, height - 58 + i * 27, 15.5, COLOURS.paper, 'center', i === 0));
+  lines.forEach((l, i) => {
+    let size = 15.5;
+    g.font = `${i === 0 ? 'bold ' : ''}${size}px ${FONT}`;
+    if (g.measureText(l).width > 306) size = Math.max(12, size * 306 / g.measureText(l).width);
+    text(g, l, width - 183, height - 58 + i * 27, size, COLOURS.paper, 'center', i === 0);
+  });
 }
 
 export function drawPrompt(g, label, width, height) {
@@ -415,7 +518,7 @@ export function drawJournal(g, state, width, height) {
   panel(g, x, y, w, h, 22);
   text(g, '📖  The Keeper’s Journal', w / 2, y + 48, 30, COLOURS.gold, 'center', true);
   text(g, `🎣 ${state.fishTotal} caught · ${state.fishBag.length} in the bag · ` +
-    `🍲 ${state.mealsCooked} meals cooked · 📖 ${speciesKnown(state)}/8 species`,
+    `🍲 ${state.mealsCooked} meals · 📖 ${speciesKnown(state)}/8 species · ⭕ sky rings ${state.skyRings.length}/12`,
     w / 2, y + 80, 16.5, COLOURS.paper, 'center');
   // Fish codex: two columns of four.
   text(g, 'Fish of the Vale', x + 40, y + 122, 20, COLOURS.gold, 'left', true);
@@ -436,15 +539,21 @@ export function drawJournal(g, state, width, height) {
   const ax = x + 592;
   text(g, 'Vale Honours', ax, y + 122, 20, COLOURS.gold, 'left', true);
   ACHIEVEMENTS.forEach((a, i) => {
-    const cy = y + 150 + i * 48;
+    const cy = y + 146 + i * 39;
     const done = state.achievements.includes(a.id);
-    text(g, done ? '✅' : a.icon, ax + 14, cy, 19, COLOURS.paper, 'center');
-    text(g, a.name, ax + 40, cy - 4, 16.5,
+    text(g, done ? '✅' : a.icon, ax + 14, cy, 17, COLOURS.paper, 'center');
+    text(g, a.name, ax + 40, cy - 3, 15.5,
       done ? COLOURS.gold : COLOURS.paper, 'left', true);
-    text(g, `${a.detail} · 🪙${a.reward}`, ax + 40, cy + 16, 13.5,
+    let detailSize = 12.5;
+    const detail = `${a.detail} · 🪙${a.reward}`;
+    g.font = `${detailSize}px ${FONT}`;
+    if (g.measureText(detail).width > 252) {
+      detailSize = Math.max(10.5, detailSize * 252 / g.measureText(detail).width);
+    }
+    text(g, detail, ax + 40, cy + 14, detailSize,
       'rgba(255,246,227,0.75)', 'left');
   });
-  text(g, 'Q fish at 🎣 banks · C cook at 🔥 campfires · B / Esc to close',
+  text(g, 'Q fish at 🎣 banks · C cook at 🔥 · G ride the 🎈 balloon through ⭕ rings · B / Esc to close',
     w / 2, y + h - 24, 16, 'rgba(255,246,227,0.85)', 'center');
   g.restore();
 }
@@ -478,15 +587,44 @@ export function drawTitle(g, width, height, hasSave, mouse, time) {
     g.strokeStyle = 'rgba(160,70,40,0.55)'; g.lineWidth = 1.6;
     g.beginPath(); g.ellipse(x, y, 5, 13, 0, 0, 7); g.stroke();
   }
-  text(g, '🏮', width / 2, height * 0.2, 54, COLOURS.paper, 'center');
-  g.font = `bold 76px ${FONT}`; g.textAlign = 'center';
-  g.strokeStyle = 'rgba(34,48,63,0.9)'; g.lineWidth = 12;
-  g.strokeText('LANTERN VALE', width / 2, height * 0.2 + 82);
-  g.fillStyle = '#fff6e3'; g.fillText('LANTERN VALE', width / 2, height * 0.2 + 82);
-  text(g, 'An open world of villages, a lake, a lighthouse and one dark festival to relight',
-    width / 2, height * 0.2 + 124, 20, COLOURS.gold, 'center', true);
-  text(g, 'Cross it on foot, by cart or by boat — fish the ponds, cook at campfires, fill your journal.',
-    width / 2, height * 0.2 + 154, 17.5, COLOURS.paper, 'center');
+  // The title block compresses on short windows so the chips never land
+  // on the Begin button, and the subtitles shrink to the window width.
+  const k = clamp(height / 720, 0.7, 1);
+  const top = height * 0.2;
+  const fitSize = (str, size, bold) => {
+    g.font = `${bold ? 'bold ' : ''}${size}px ${FONT}`;
+    const w = g.measureText(str).width;
+    return w > width - 40 ? Math.max(12, size * (width - 40) / w) : size;
+  };
+  text(g, '🏮', width / 2, top, 54 * k, COLOURS.paper, 'center');
+  g.font = `bold ${76 * k}px ${FONT}`; g.textAlign = 'center';
+  g.strokeStyle = 'rgba(34,48,63,0.9)'; g.lineWidth = 12 * k;
+  g.strokeText('LANTERN VALE', width / 2, top + 82 * k);
+  g.fillStyle = '#fff6e3'; g.fillText('LANTERN VALE', width / 2, top + 82 * k);
+  const sub1 = 'An open world of villages, a lake, a lighthouse and one dark festival to relight';
+  text(g, sub1, width / 2, top + 124 * k, fitSize(sub1, 20 * k, true), COLOURS.gold, 'center', true);
+  const sub2 = 'Cross it on foot, by cart, by boat or by balloon — fish, cook, thread the sky rings, relight the festival.';
+  text(g, sub2, width / 2, top + 154 * k, fitSize(sub2, 17.5 * k, false), COLOURS.paper, 'center');
+  // Feature chips: the whole game's contents at a glance, before Begin.
+  const chips = ['📜 6 quest chapters', '🎈 balloon + 12 sky rings', '🎣 8 fish to journal',
+    '🗺️ 8 landmarks', '🌙 day & night'];
+  g.font = `bold 15px ${FONT}`;
+  const chipWs = chips.map((c) => g.measureText(c).width + 30);
+  const chipsTotal = chipWs.reduce((a, b) => a + b, 0) + (chips.length - 1) * 10;
+  let chipX = width / 2 - chipsTotal / 2;
+  const chipY = height * 0.2 + 178 * k;
+  const chipScale = Math.min(1, (width - 32) / chipsTotal);
+  g.save();
+  g.translate(width / 2, chipY + 17); g.scale(chipScale, chipScale);
+  g.translate(-width / 2, -(chipY + 17));
+  chips.forEach((chip, i) => {
+    g.fillStyle = 'rgba(24,34,48,0.72)';
+    g.strokeStyle = COLOURS.panelEdge; g.lineWidth = 1.6;
+    g.beginPath(); g.roundRect(chipX, chipY, chipWs[i], 34, 17); g.fill(); g.stroke();
+    text(g, chip, chipX + chipWs[i] / 2, chipY + 22, 15, COLOURS.paper, 'center', true);
+    chipX += chipWs[i] + 10;
+  });
+  g.restore();
   const buttons = [];
   const bw = 320, bx = width / 2 - bw / 2;
   let by = height * 0.58;
@@ -498,7 +636,7 @@ export function drawTitle(g, width, height, hasSave, mouse, time) {
   add(hasSave ? '▶  Continue the journey' : '▶  Begin the journey');
   if (hasSave) add('✦  New journey');
   add('?  How to play');
-  text(g, 'WASD move · E talk · F ride · Q fish · C cook · B journal · M map · Space flare',
+  text(g, 'WASD move · E talk · F ride · G balloon · Q fish · C cook · B journal · M map · Space flare',
     width / 2, height - 34, 16, 'rgba(255,246,227,0.85)', 'center');
   return buttons;
 }
@@ -521,22 +659,28 @@ export function drawHelp(g, width, height, mouse) {
     ['Shift', 'Sprint — watch the teal stamina bar'],
     ['E', 'Talk, light shrines, hand in quests, cook at 🔥'],
     ['F', 'Get in / out of the lantern cart or the firefly boat'],
+    ['G', 'Ride / land the 🎈 festival balloon — thread the ⭕ sky rings'],
     ['W S + A D in a vehicle', 'Drive and steer; roads are faster than grass'],
     ['Space', 'Lantern flare — scatters shadow wisps after dark'],
     ['Q', 'Fish at a 🎣 bank: cast, wait for the !, press Q to reel'],
     ['C', 'Cook a fish at a 🔥 campfire — heals, quickens paws'],
     ['B', 'Keeper’s journal: fish codex and vale honours'],
-    ['M', 'Full valley map: landmarks, 🎣 banks, 🔥 campfires'],
+    ['M', 'Full valley map: landmarks, 🎣 banks, 🔥 campfires, 🎈 balloon, ⭕ sky rings'],
     ['P / Esc', 'Pause        H  this help        N  mute'],
     ['Mouse', 'Menus and dialogue'],
   ];
   rows.forEach(([key, what], i) => {
-    const y = 92 + i * 34;
-    text(g, key, 40, y, 17.5, COLOURS.gold, 'left', true);
-    text(g, what, 328, y, 17.5);
+    const y = 98 + i * 30;
+    text(g, key, 40, y, 16.5, COLOURS.gold, 'left', true);
+    let whatSize = 16.5;
+    g.font = `${whatSize}px ${FONT}`;
+    if (g.measureText(what).width > 472) {
+      whatSize = Math.max(13, whatSize * 472 / g.measureText(what).width);
+    }
+    text(g, what, 328, y, whatSize);
   });
-  text(g, 'Relight the shrines, fill the journal — the Golden Lanternfish only rises at dusk.',
-    420, 504, 16.5, COLOURS.paper, 'center');
+  text(g, 'Relight the shrines, fill the journal, thread the sky rings — the Golden Lanternfish rises at dusk.',
+    420, 504, 15.5, COLOURS.paper, 'center');
   const bx = 280, by = 528;
   const hot = vmx >= bx && vmx <= bx + 280 && vmy >= by && vmy <= by + 52;
   const back = button(g, bx, by, 280, 52, 'Back', hot);
@@ -583,9 +727,10 @@ export function drawVictory(g, state, width, height, mouse, time) {
     `💎  Star shards: ${state.shards} / 20`,
     `🎣  Fish species in the journal: ${speciesKnown(state)} / 8  (${state.fishTotal} caught)`,
     `🗺️  Landmarks discovered: ${state.discovered.length} / ${LANDMARKS.length}`,
+    `⭕  Sky rings threaded: ${state.skyRings.length} / 12`,
     `⏱️  Journey time: ${mins}m ${String(secs).padStart(2, '0')}s`,
   ];
-  stats.forEach((s, i) => text(g, s, width / 2, height / 2 - 14 + i * 37, 20, COLOURS.paper, 'center', true));
+  stats.forEach((s, i) => text(g, s, width / 2, height / 2 - 22 + i * 33, 19, COLOURS.paper, 'center', true));
   const buttons = [];
   const bw = 360, bx = width / 2 - bw / 2;
   let by = height / 2 + 168;

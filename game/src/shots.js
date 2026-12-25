@@ -9,7 +9,10 @@ export function stageShot(name, state) {
   state.fishBag = ['carp', 'koi', 'minnow'];
   state.fishCodex = { minnow: 4, carp: 3, koi: 1, perch: 1 };
   state.fishTotal = 9; state.mealsCooked = 2; state.wispsScattered = 4;
-  state.achievements = ['first-cast', 'four-species'];
+  state.achievements = ['first-cast', 'four-species', 'first-flight'];
+  state.skyRings = ['ring-village', 'ring-pinewood', 'ring-northwood'];
+  state.flights = 2; state.hasCast = true; state.seenMap = true;
+  state.guideTimer = 0; state.guideRewarded = true;
   state.discovered = ['village', 'pinewood', 'lighthouse', 'windmill', 'sakura', 'harbour'];
   const villager = (id) => state.villagers.find((v) => v.id === id);
   if (name === 'journal' || name === 'help' || name === 'title') {
@@ -82,23 +85,27 @@ export function stageShot(name, state) {
     // camY sits at the world-edge clamp for this zoom, so the dock and the
     // bobber both stay in frame above the bite meter.
     state.camX = 2044; state.camY = 2167;
-  } else { // cover: golden hour in the festival village, lanterns just lit
+  } else { // cover: golden hour over the festival village from the balloon,
+    // sky rings ahead, lantern strings and the plaza spread out below
     state.chapter = 4; state.shrinesLit = [];
-    state.player.x = 902; state.player.y = 1712; state.player.facing = -1;
-    state.player.angle = Math.PI;
-    state.nearPlace = 'village'; state.zoom = 0.99;
+    state.flying = true;
+    state.balloon.x = 1060; state.balloon.y = 1440;
+    state.balloon.alt = 1; state.balloon.angle = 0.2;
+    state.player.x = 1060; state.player.y = 1440; state.player.facing = 1;
+    state.player.angle = 0.2;
+    state.nearPlace = 'village'; state.zoom = 0.72;
     const cart = state.vehicles[0];
     cart.x = 1092; cart.y = 1652; cart.angle = 0.08;
     // Elder Maro by the great lantern, Rosa at her stall, Sana visiting.
     const elder = villager('elder'); elder.x = 636; elder.y = 1596; elder.facing = 1;
     const rosa = villager('rosa'); rosa.x = 512; rosa.y = 1544; rosa.facing = 1;
     const sana = villager('sana'); sana.x = 652; sana.y = 1748; sana.facing = 1;
-    const toby = villager('toby'); toby.x = 1024; toby.y = 1588; toby.facing = -1;
+    const toby = villager('toby'); toby.x = 900; toby.y = 1660; toby.facing = 1;
     const miller = villager('miller'); miller.x = 1180; miller.y = 2180;
     state.dayPhase = 0.46; state.weather = 'petals';
-    state.banner = { icon: '🏮', title: 'Lantern Village',
-      sub: 'Fish, cook, and relight the festival', life: 999 };
-    state.camX = 772; state.camY = 1618;
+    state.banner = { icon: '🎈', title: 'LANTERN VALE',
+      sub: 'Fly the balloon · fish the ponds · relight the festival', life: 999 };
+    state.camX = 900; state.camY = 1220;
   }
   // Villagers hold their staged spots instead of wandering mid-screenshot.
   for (const v of state.villagers) {

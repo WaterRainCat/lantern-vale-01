@@ -3,10 +3,11 @@
 // modules, no library and no network request), and the program hands it in. It copies game/ and
 // screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
 // judge reads, with the vendored make.fun library. The game is Lantern Vale, an open-world
-// lantern valley crossed on foot, by cart and by boat, with a six-chapter quest, a road
-// network with a gold route, a minimap and full map, villagers, wisps and a day-night cycle,
-// plus fishing at six banks (eight species, dusk and night rarities), campfire cooking and
-// a keeper's journal of fish and honours.
+// lantern valley crossed on foot, by cart, by boat and by festival balloon (twelve golden
+// sky rings to thread), with a six-chapter quest, a road network with a gold route, a
+// minimap and full map, villagers, wisps and a day-night cycle, plus fishing at six banks
+// (eight species, dusk and night rarities), campfire cooking, a keeper's journal of fish
+// and eleven honours, and a first-steps checklist for new keepers.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
