@@ -26,6 +26,7 @@ export function saveGame(state) {
       gardenPlots: state.gardenPlots, gardenSeed: state.gardenSeed,
       cropsPlanted: state.cropsPlanted, cropsHarvested: state.cropsHarvested,
       cropKinds: state.cropKinds,
+      waystonesLit: state.waystonesLit, waystoneTravels: state.waystoneTravels,
     }));
   } catch { /* storage unavailable: the journey simply is not kept */ }
 }

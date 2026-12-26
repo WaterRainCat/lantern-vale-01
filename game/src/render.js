@@ -11,6 +11,7 @@ import { NOTICE_BOARD, COMMISSIONS } from './commissions.js';
 import { DERBY_BOARD, formatDerbyTime } from './derby.js';
 import { WORKSHOP, PERMANENT_CRAFTS, hasCraft, craftsOwned } from './workshop.js';
 import { GARDEN, GARDEN_SIGN, PLOTS, cropById, plotStage, ripeCount } from './garden.js';
+import { WAYSTONES, isWaystoneLit, waystonesLitCount } from './waystones.js';
 import { clamp, lerp } from './random.js';
 
 let terrain = null;
@@ -1908,6 +1909,102 @@ function drawGardenSign(g, state, time) {
   }
 }
 
+/**
+ * A waystone lantern: two weathered stone pillars and a lintel around a
+ * floating lantern orb, over a ring of rune stones. Unlit, the orb sleeps
+ * grey and the runes are dark; lit, the orb burns gold, the runes turn
+ * slowly and a pillar of light rises over the landmark — a door standing
+ * open to every other lit waystone in the vale.
+ */
+function drawWaystone(g, stone, state, time, darkness) {
+  const { x, y } = stone;
+  const lit = isWaystoneLit(state, stone.id);
+  shadow(g, x, y + 16, 86, 17);
+  // The rune ring on the ground, turning once the stone is lit.
+  g.save(); g.translate(x, y + 10); g.scale(1, 0.42);
+  g.strokeStyle = lit ? 'rgba(255,207,92,0.85)' : 'rgba(90,100,110,0.55)';
+  g.lineWidth = 4;
+  g.beginPath(); g.arc(0, 0, 74, 0, 7); g.stroke();
+  const spin = lit ? time * 0.35 : 0;
+  for (let i = 0; i < 8; i += 1) {
+    const a = spin + (i / 8) * Math.PI * 2;
+    g.fillStyle = lit ? '#ffcf5c' : 'rgba(120,130,140,0.8)';
+    g.beginPath();
+    g.arc(Math.cos(a) * 74, Math.sin(a) * 74, lit ? 6 : 4.5, 0, 7); g.fill();
+  }
+  g.restore();
+  // Stone pillars and lintel, mossy grey with carved bands.
+  for (const s of [-1, 1]) {
+    g.fillStyle = '#8d99a6';
+    g.beginPath(); g.roundRect(x + s * 52 - 13, y - 118, 26, 132, 7); g.fill();
+    g.strokeStyle = 'rgba(50,62,74,0.65)'; g.lineWidth = 3;
+    g.beginPath(); g.roundRect(x + s * 52 - 13, y - 118, 26, 132, 7); g.stroke();
+    g.strokeStyle = lit ? 'rgba(255,207,92,0.8)' : 'rgba(70,84,96,0.7)';
+    g.lineWidth = 3.4;
+    for (const dy of [-92, -58, -24]) {
+      g.beginPath();
+      g.moveTo(x + s * 52 - 9, y + dy); g.lineTo(x + s * 52 + 9, y + dy);
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(90,150,90,0.5)';
+    g.beginPath(); g.ellipse(x + s * 52, y - 112, 15, 7, 0, 0, 7); g.fill();
+  }
+  g.fillStyle = '#7c8a98';
+  g.beginPath(); g.roundRect(x - 76, y - 146, 152, 30, 9); g.fill();
+  g.strokeStyle = 'rgba(50,62,74,0.65)'; g.lineWidth = 3;
+  g.beginPath(); g.roundRect(x - 76, y - 146, 152, 30, 9); g.stroke();
+  g.fillStyle = 'rgba(90,150,90,0.45)';
+  g.beginPath(); g.ellipse(x - 30, y - 144, 34, 8, 0, 0, 7); g.fill();
+  // The pillar of light over a lit stone, seen across the valley.
+  if (lit) {
+    const beam = g.createLinearGradient(x, y - 330, x, y - 60);
+    beam.addColorStop(0, 'rgba(255,220,130,0)');
+    beam.addColorStop(1, `rgba(255,210,110,${0.5 + darkness * 0.3})`);
+    g.fillStyle = beam;
+    g.beginPath();
+    g.moveTo(x - 13, y - 62); g.lineTo(x - 30, y - 330);
+    g.lineTo(x + 30, y - 330); g.lineTo(x + 13, y - 62);
+    g.closePath(); g.fill();
+  }
+  // The floating lantern orb between the pillars.
+  const bob = Math.sin(time * 2.1 + x * 0.01) * (lit ? 5 : 1.5);
+  const oy = y - 66 + bob;
+  if (lit) {
+    const glow = g.createRadialGradient(x, oy, 3, x, oy, 78);
+    glow.addColorStop(0, `rgba(255,210,110,${0.75 + darkness * 0.25})`);
+    glow.addColorStop(1, 'rgba(255,190,90,0)');
+    g.fillStyle = glow; g.beginPath(); g.arc(x, oy, 78, 0, 7); g.fill();
+    // Sparks spiralling up the beam.
+    for (let i = 0; i < 5; i += 1) {
+      const phase = (time * 0.4 + i / 5 + x * 0.001) % 1;
+      g.fillStyle = `rgba(255,230,160,${(1 - phase) * 0.95})`;
+      g.beginPath();
+      g.arc(x + Math.sin(phase * 9 + i * 2.2) * 20, oy - phase * 150,
+        2.8, 0, 7);
+      g.fill();
+    }
+  }
+  g.font = '44px serif'; g.textAlign = 'center';
+  g.globalAlpha = lit ? 1 : 0.45;
+  g.fillText('🏮', x, oy + 15);
+  g.globalAlpha = 1;
+  if (!lit) {
+    g.font = '20px serif';
+    g.fillText('💤', x + 30, oy - 22 + Math.sin(time * 1.6) * 3);
+  }
+  // The painted sign, sized to its text like the other boards.
+  const sign = lit
+    ? `🌀 Waystone · E travel (${waystonesLitCount(state)}/8)`
+    : '🌀 Waystone · E light it';
+  g.font = `bold 17.5px ${FONT}`;
+  const w = g.measureText(sign).width + 32;
+  g.fillStyle = 'rgba(24,34,48,0.88)';
+  g.strokeStyle = lit ? COLOURS.panelEdge : 'rgba(160,175,190,0.6)';
+  g.lineWidth = 2.4;
+  g.beginPath(); g.roundRect(x - w / 2, y - 208, w, 36, 12); g.fill(); g.stroke();
+  g.fillStyle = lit ? '#ffcf5c' : '#c8d4de'; g.fillText(sign, x, y - 184);
+}
+
 /** Firework sparks over the rooftops: bright heads with short falling trails.
  * Drawn after the sky wash (like the night glows), or the night overlay
  * would dim them to nothing — they are light in the sky, not ground. */
@@ -2107,6 +2204,12 @@ export function drawWorld(g, view, state, scenery, time) {
     drawables.push({ y: 1818,
       draw: () => drawGardenSign(g, state, time) });
   }
+  for (const stone of WAYSTONES) {
+    if (stone.x < left - 60 || stone.x > right + 60 ||
+        stone.y < top - 60 || stone.y > bottom + 60) continue;
+    drawables.push({ y: stone.y + 14,
+      draw: () => drawWaystone(g, stone, state, time, darkness) });
+  }
   const p = state.player;
   if (state.riding) {
     drawables.push({ y: p.y, draw: () => {
@@ -2193,6 +2296,13 @@ function drawNightGlows(g, view, state, scenery, time, darkness) {
   for (const fire of CAMPFIRES) {
     if (fire.x >= left && fire.x <= right && fire.y >= top && fire.y <= bottom) {
       glow(fire.x, fire.y - 22, 170, 0.27 * strength);
+    }
+  }
+  // Lit waystones burn through the night wash, beams and all.
+  for (const stone of WAYSTONES) {
+    if (!isWaystoneLit(state, stone.id)) continue;
+    if (stone.x >= left && stone.x <= right && stone.y >= top && stone.y <= bottom) {
+      glow(stone.x, stone.y - 66, 190, 0.34 * strength);
     }
   }
   // The balloon's envelope lanterns, docked or drifting overhead.

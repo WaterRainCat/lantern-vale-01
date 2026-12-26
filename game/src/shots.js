@@ -1,7 +1,8 @@
 // Screenshot scenes behind ?shot=cover|drive|map|night. Each one puts the real
 // game into a moment a player genuinely reaches — golden hour at the Lantern
 // Workshop bench with the Keeper's Garden ripe in the lower-left, two
-// upgrades already made, racing the
+// upgrades already made and the village waystone burning at the east gate,
+// racing the
 // lantern-strung lake bridge at dusk under early fireworks, reading the
 // valley map, and a rainy-night fishing derby off the harbour dock, live
 // leaderboard and all, under a lit shrine and a firework burst — so the
@@ -54,6 +55,12 @@ export function stageShot(name, state) {
   ];
   state.gardenSeed = 1; state.cropsPlanted = 11; state.cropsHarvested = 7;
   state.cropKinds = ['berry', 'pumpkin', 'melon'];
+  // Five waystone lanterns lit — village, pinewood, lighthouse, windmill
+  // and harbour — so the cover's east gate, the map's gold rings and the
+  // night harbour all show the network mid-journey.
+  state.waystonesLit = ['waystone-village', 'waystone-pinewood',
+    'waystone-lighthouse', 'waystone-windmill', 'waystone-harbour'];
+  state.waystoneTravels = 6;
   state.skyRings = ['ring-village', 'ring-pinewood', 'ring-northwood'];
   state.flights = 2; state.hasCast = true; state.seenMap = true;
   state.guideTimer = 0; state.guideRewarded = true;
@@ -93,6 +100,15 @@ export function stageShot(name, state) {
       state.player.angle = Math.PI / 2;
       state.camX = 2044; state.camY = 2167;
     }
+  } else if (name === 'waystone') {
+    // QA scene: the travel panel at the lit village waystone — five
+    // lanterns open as doors, three still sleeping.
+    state.chapter = 4; state.shrinesLit = ['sakura'];
+    state.player.x = 1150; state.player.y = 1792; state.player.facing = 1;
+    state.miso.x = 1088; state.miso.y = 1818; state.miso.facing = 1;
+    state.waystoneOpen = 'waystone-village';
+    state.dayPhase = 0.46; state.weather = 'petals'; state.zoom = 0.95;
+    state.camX = 1150; state.camY = 1700;
   } else if (name === 'drive') {
     // Dusk on the bridge: lantern strings overhead, lighthouse ahead, the
     // firefly boat below and the gold route running to Keeper June.
@@ -178,7 +194,7 @@ export function stageShot(name, state) {
     const miller = villager('miller'); miller.x = 1180; miller.y = 2180;
     state.dayPhase = 0.46; state.weather = 'petals';
     state.banner = { icon: '🔨', title: 'LANTERN VALE',
-      sub: '🔨 Workshop · 🌻 garden ripe · 🐱 Miso · 🏆 derby', life: 999 };
+      sub: '🔨 Workshop · 🌻 garden ripe · 🌀 waystones · 🐱 Miso', life: 999 };
     // The bench sits low-centre; the plaza, great lantern and notice board
     // fill the frame above it. camY sits far enough south that both rows
     // of garden beds (south row bottom ≈1982) clear the bottom HUD.

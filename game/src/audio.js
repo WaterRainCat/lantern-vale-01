@@ -92,6 +92,13 @@ export function playCraft() {
   tone(330, 0.32, 0.12, 'square', 0.06);
   [784, 1046, 1318].forEach((f, i) => tone(f, 0.46 + i * 0.09, 0.4, 'triangle', 0.11));
 }
+// A waystone waking: a deep stone hum rising into a bright lantern chime,
+// then the soft whoosh of stepping through.
+export function playWaystone(lit = false) {
+  sweep(196, 392, 0, 0.5, 'triangle', 0.12);
+  [784, 1046, 1318, 1568].forEach((f, i) => tone(f, 0.18 + i * 0.1, 0.55, 'sine', 0.1));
+  if (!lit) sweep(1400, 420, 0.55, 0.45, 'sine', 0.06);
+}
 export function setEngine(speedRatio, riding) {
   if (!ctx || !engine) return;
   engine.frequency.value = 52 + Math.abs(speedRatio) * 95;

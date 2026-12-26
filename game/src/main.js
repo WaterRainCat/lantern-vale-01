@@ -3,7 +3,8 @@
 // and dialogue, pickups, discovery, weather and the day-night cycle, and the
 // ninety-second Lantern Fishing Derby at the harbour trophy board, the
 // Lantern Workshop workbench where the vale's coins buy permanent upgrades,
-// and the Keeper's Garden where seeds grow into a harvest —
+// the Keeper's Garden where seeds grow into a harvest, and the eight
+// Waystone Lanterns that carry the keeper between lit landmarks —
 // while render.js draws the world and hud.js draws everything over it.
 import { WORLD, DAY_SECONDS, WALK_SPEED, SPRINT_SPEED, CART_MAX_SPEED,
   BOAT_MAX_SPEED, INTERACT_RADIUS, FLARE_RADIUS } from './config.js';
@@ -17,13 +18,13 @@ import { FISHING_SPOTS, CAMPFIRES, ACHIEVEMENTS, rollFish, speciesById, speciesK
 import { drawQuestTracker, drawCompass, drawMinimap, drawBigMap, drawStatusBars,
   drawControlsHint, drawPrompt, drawDialogue, drawBanner, drawTitle, drawHelp, drawGuideCard,
   drawPause, drawVictory, drawJournal, drawCatchCard, drawFishingMeter, drawRaceHud,
-  drawDerbyHud, drawWorkshop, hitButton } from './hud.js';
+  drawDerbyHud, drawWorkshop, drawWaystones, hitButton } from './hud.js';
 import { DERBY_BOARD, DERBY_BOARD_RADIUS, DERBY_SECONDS, DERBY_PURSE,
   derbyPoints, derbyStandings, derbyRank, derbyMedal, formatDerbyTime } from './derby.js';
 import { installInput, keys, moveAxis, wasPressed, endFrame, mouse } from './input.js';
 import { ensureAudio, playPickup, playCoin, playFanfare, playFlare, playHurt,
   playTalk, playSplash, playBite, playCatch, playCook, playMeow, playDig, playCheckpoint,
-  playFirework, playCraft, setEngine, toggleMute, isMuted } from './audio.js';
+  playFirework, playCraft, playWaystone, setEngine, toggleMute, isMuted } from './audio.js';
 import { WORKSHOP, WORKSHOP_RADIUS, CRAFTS, craftById, hasCraft,
   craftsOwned } from './workshop.js';
 import { NOTICE_BOARD, NOTICE_BOARD_RADIUS, COMMISSIONS, commissionById, nextCommission,
@@ -34,6 +35,8 @@ import { TREASURES, RACE_START, RACE_CHECKPOINTS, RACE_TIMEOUT, CHECKPOINT_RADIU
 import { GARDEN, PLOTS, PLOT_RADIUS, CROPS, cropById, makeGardenPlots,
   emptyPlot, plotStage, secondsToRipe, stepGarden, ripeCount,
   sanitizeGarden } from './garden.js';
+import { WAYSTONES, WAYSTONE_RADIUS, WAYSTONE_LIGHT_REWARD, waystoneById,
+  isWaystoneLit, waystonesLitCount, sanitizeWaystones } from './waystones.js';
 import { saveGame, loadGame, clearSave } from './save.js';
 import { stageShot } from './shots.js';
 import { clamp, distance } from './random.js';
@@ -83,6 +86,7 @@ function freshState() {
     crafts: [], tonicsDrunk: 0, workshopOpen: false, workshopNote: '',
     gardenPlots: makeGardenPlots(), gardenSeed: 0,
     cropsPlanted: 0, cropsHarvested: 0, cropKinds: [],
+    waystonesLit: [], waystoneTravels: 0, waystoneOpen: null, waystoneNote: '',
     flareRadius: FLARE_RADIUS,
     hasCast: false, seenMap: false, guideRewarded: false, guideTimer: 0,
     playSeconds: 0, saveTimer: 0, prompt: '', nearPlace: 'village',
@@ -858,6 +862,90 @@ function useGardenPlot(index) {
   announce(`${crop.name} is ${Math.floor(plot.growth * 100)} percent grown, ripe in about ${left} seconds.`);
 }
 
+// ---- the Waystone Lanterns --------------------------------------------------
+// E at a sleeping waystone lights it (the first journey to each landmark
+// is still made the long way); E at a lit one opens the travel panel, and
+// choosing another lit lantern steps the keeper — and Miso — out beside
+// it. The network never runs during a time trial or a fishing derby.
+function useWaystone(stone) {
+  if (!isWaystoneLit(state, stone.id)) {
+    state.waystonesLit.push(stone.id);
+    state.coins += WAYSTONE_LIGHT_REWARD;
+    playWaystone(true);
+    launchFireworks(stone.x, stone.y, 3);
+    floater(stone.x, stone.y - 240,
+      `🌀 ${stone.name} waystone lit +${WAYSTONE_LIGHT_REWARD} 🪙`);
+    banner('🌀', `${stone.name} Waystone lit!`,
+      waystonesLitCount(state) >= 8
+        ? 'All 8 waystones burn — the whole vale is one step away'
+        : `${waystonesLitCount(state)}/8 lit · press E here to travel between lit waystones`);
+    announce(`You light the ${stone.name} waystone lantern. ` +
+      `${waystonesLitCount(state)} of 8 waystones lit. ` +
+      'Press E at any lit waystone to travel to another lit one.');
+    checkAchievements();
+    persist();
+    return;
+  }
+  if (state.race || state.derby) {
+    banner('🌀', 'Waystone Lanterns',
+      state.race ? 'The time-trial clock is running — no shortcuts'
+        : 'The fishing derby clock is running — no shortcuts');
+    announce('Waystone travel is closed while a timed event is running.');
+    return;
+  }
+  state.waystoneOpen = stone.id;
+  state.waystoneNote = waystonesLitCount(state) < 2
+    ? 'Only this lantern burns so far — light another landmark’s waystone to travel.'
+    : 'Keys 1–8 or click a lit lantern to travel. Esc to step away.';
+  playTalk();
+  announce(`The ${stone.name} waystone. ${waystonesLitCount(state)} of 8 ` +
+    'waystones lit. Press 1 to 8 to travel to a lit waystone, Esc to step away.');
+}
+
+function travelWaystone(dest) {
+  if (!dest || !state.waystoneOpen || dest.id === state.waystoneOpen) {
+    if (dest && dest.id === state.waystoneOpen) {
+      state.waystoneNote = `📍 You are already at the ${dest.name} waystone.`;
+      announce(state.waystoneNote);
+    }
+    return;
+  }
+  if (!isWaystoneLit(state, dest.id)) {
+    state.waystoneNote =
+      `💤 The ${dest.name} waystone still sleeps — reach it and press E to light it first.`;
+    playSplash();
+    announce(state.waystoneNote);
+    return;
+  }
+  if (state.race || state.derby) {
+    state.waystoneOpen = null;
+    banner('🌀', 'Waystone Lanterns', 'The clock is running — no shortcuts');
+    return;
+  }
+  state.waystoneOpen = null;
+  state.fishing = null;
+  state.dialogue = null;
+  // Step out south of the destination lantern, clear of solid scenery.
+  [state.player.x, state.player.y] =
+    collideWorld(dest.x, dest.y + 92, 16, scenery.props, 'foot');
+  state.player.moving = false;
+  state.miso.x = state.player.x - 62; state.miso.y = state.player.y + 26;
+  state.miso.vx = 0; state.miso.vy = 0;
+  state.camX = state.player.x; state.camY = state.player.y;
+  state.nearPlace = dest.landmark;
+  state.routeTimer = 0;
+  state.waystoneTravels += 1;
+  playWaystone(false);
+  launchFireworks(dest.x, dest.y, 2);
+  floater(dest.x, dest.y - 240, `🌀 ${dest.name}`);
+  banner(`${dest.icon}`, dest.name,
+    `Waystone journey ${state.waystoneTravels} · ${waystonesLitCount(state)}/8 lanterns lit`);
+  announce(`The waystone carries you to ${dest.name}. ` +
+    `That is waystone journey ${state.waystoneTravels}.`);
+  checkAchievements();
+  persist();
+}
+
 function nearestInteract() {
   const p = state.player;
   let best = null;
@@ -956,13 +1044,23 @@ function nearestInteract() {
           : `E · ${crop.icon} ${crop.name} ${Math.floor(plot.growth * 100)}% · ripe in ~${Math.ceil(secondsToRipe(plot, state.weather))}s`;
     best = { d, kind: 'garden', label, act: () => useGardenPlot(index) };
   });
+  for (const stone of WAYSTONES) {
+    const d = distance(p.x, p.y, stone.x, stone.y);
+    if (d >= WAYSTONE_RADIUS || (best && d >= best.d)) continue;
+    const lit = isWaystoneLit(state, stone.id);
+    best = { d, kind: 'waystone',
+      label: lit
+        ? `E · 🌀 ${stone.name} Waystone — travel (${waystonesLitCount(state)}/8 lit)`
+        : `E · 🌀 Light the ${stone.name} Waystone (+${WAYSTONE_LIGHT_REWARD} 🪙 · ${waystonesLitCount(state)}/8 lit)`,
+      act: () => useWaystone(stone) };
+  }
   // Petting Miso is the fallback E: she follows close, so her score carries
   // a penalty — and a campfire, shrine, treasure mound, the race flags, the
   // notice board or the derby board in range always win the key outright,
   // however close she is sitting.
   const misoD = distance(p.x, p.y, state.miso.x, state.miso.y);
   const keyPriority = best &&
-    ['campfire', 'shrine', 'race', 'treasure', 'board', 'derby', 'workshop', 'garden'].includes(best.kind);
+    ['campfire', 'shrine', 'race', 'treasure', 'board', 'derby', 'workshop', 'garden', 'waystone'].includes(best.kind);
   if (misoD < 104 && !keyPriority && (!best || misoD + 110 < best.d)) {
     best = { d: misoD + 110, kind: 'miso', label: 'E · Pet Miso 🐱', act: () => petMiso() };
   }
@@ -1248,6 +1346,8 @@ function startJourney(continueSave) {
       tonicsDrunk: Math.max(0, saved.tonicsDrunk | 0),
       // The Keeper's Garden defaults cleanly for older saves.
       ...sanitizeGarden(saved),
+      // The Waystone Lanterns default cleanly for older saves.
+      ...sanitizeWaystones(saved),
     });
     if (saved.activeCommission && commissionById(saved.activeCommission.id) &&
         !state.commissionsDone.includes(saved.activeCommission.id)) {
@@ -1358,18 +1458,19 @@ function update(dt, time) {
     state.weatherTimer = 55 + Math.random() * 60;
     state.weather = ['clear', 'petals', 'clear', 'rain'][Math.floor(Math.random() * 4)];
   }
-  if (wasPressed('m') && !state.workshopOpen) { state.mapOpen = !state.mapOpen; state.journalOpen = false; state.seenMap = true; }
-  if (wasPressed('b', 'j') && !state.workshopOpen) { state.journalOpen = !state.journalOpen; state.mapOpen = false; state.seenMap = true; }
+  if (wasPressed('m') && !state.workshopOpen && !state.waystoneOpen) { state.mapOpen = !state.mapOpen; state.journalOpen = false; state.seenMap = true; }
+  if (wasPressed('b', 'j') && !state.workshopOpen && !state.waystoneOpen) { state.journalOpen = !state.journalOpen; state.mapOpen = false; state.seenMap = true; }
   if (wasPressed('escape')) {
-    if (state.workshopOpen) state.workshopOpen = false;
+    if (state.waystoneOpen) state.waystoneOpen = null;
+    else if (state.workshopOpen) state.workshopOpen = false;
     else if (state.mapOpen) state.mapOpen = false;
     else if (state.journalOpen) state.journalOpen = false;
     else if (state.race) cancelRace('You called the trial off');
     else if (state.derby) cancelDerby('You called the derby off');
     else state.screen = 'pause';
   }
-  if (wasPressed('p') && !state.workshopOpen) state.screen = 'pause';
-  if (wasPressed('h') && !state.workshopOpen) { state.helpFrom = 'play'; state.screen = 'help'; }
+  if (wasPressed('p') && !state.workshopOpen && !state.waystoneOpen) state.screen = 'pause';
+  if (wasPressed('h') && !state.workshopOpen && !state.waystoneOpen) { state.helpFrom = 'play'; state.screen = 'help'; }
   if (wasPressed('n')) { toggleMute(); banner(isMuted() ? '🔇' : '🔊', isMuted() ? 'Sound off' : 'Sound on'); }
   state.routeTimer -= dt;
   if (state.routeTimer <= 0) {
@@ -1410,6 +1511,24 @@ function update(dt, time) {
         buyCraft(craftById(hit.label.slice('craft:'.length)));
       } else if (hit?.label === 'workshop-close') {
         state.workshopOpen = false;
+      }
+    }
+    return;
+  }
+  if (state.waystoneOpen) {
+    // The waystone owns the frame: 1–8 (or a click on a row) travels to a
+    // lit lantern, E or Esc steps away. No trial or derby can be running —
+    // useWaystone refuses to open the panel while a clock runs.
+    if (wasPressed('e')) { state.waystoneOpen = null; return; }
+    for (let i = 0; i < WAYSTONES.length; i += 1) {
+      if (wasPressed(String(i + 1))) { travelWaystone(WAYSTONES[i]); return; }
+    }
+    if (mouse.clicked) {
+      const hit = hitButton(buttons, mouse.x, mouse.y);
+      if (hit?.label.startsWith('waystone:')) {
+        travelWaystone(waystoneById(hit.label.slice('waystone:'.length)));
+      } else if (hit?.label === 'waystone-close') {
+        state.waystoneOpen = null;
       }
     }
     return;
@@ -1525,6 +1644,7 @@ function update(dt, time) {
     state.flying = false;
     state.race = null;
     state.derby = null;
+    state.waystoneOpen = null;
     state.player.x = 700; state.player.y = 1600;
     state.miso.x = 640; state.miso.y = 1646; state.miso.vx = 0; state.miso.vy = 0;
     banner('🏮', 'You wake in Lantern Village', 'The lanterns kept you safe — Miso stayed by you');
@@ -1581,6 +1701,11 @@ function drawHud(time) {
   if (state.journalOpen) { drawJournal(g, state, width, height); return; }
   if (state.workshopOpen) {
     const rows = drawWorkshop(g, state, width, height, mouse);
+    drawBanner(g, state.banner, width);
+    return rows;
+  }
+  if (state.waystoneOpen) {
+    const rows = drawWaystones(g, state, width, height, mouse);
     drawBanner(g, state.banner, width);
     return rows;
   }

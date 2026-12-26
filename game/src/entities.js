@@ -4,7 +4,8 @@ import { distance } from './random.js';
 
 export const VILLAGERS = [
   { id: 'elder', name: 'Elder Maro', x: 628, y: 1462, home: [628, 1462], colour: '#9b5de5', hat: '🎩',
-    lines: ['The valley lanterns have gone dark, little keeper.', 'Follow the gold route — it always knows the road.'] },
+    lines: ['The valley lanterns have gone dark, little keeper.', 'Follow the gold route — it always knows the road.',
+      'Eight 🌀 waystone lanterns sleep beside the landmarks. Light one (E), and it will carry you to any other you have lit.'] },
   { id: 'keeper', name: 'Keeper June', x: 2330, y: 900, home: [2330, 900], colour: '#e76f51', hat: '🧢',
     lines: ['From up here I can see every road in the valley.', 'The bridge is the fastest way across Mirror Lake.'] },
   { id: 'miller', name: 'Miller Bram', x: 1180, y: 2010, home: [1180, 2010], colour: '#2a9d8f', hat: '👒',

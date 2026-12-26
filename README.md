@@ -34,10 +34,11 @@ hold their own catch: cast with Q, watch the bobber, and reel the instant the
 blossoms, star trout in the pine pond, moon eels that only bite after dark,
 and the legendary Golden Lanternfish that rises only at dusk, exactly when the
 lantern strings come on. Cook a catch at any of the four campfires (C) to mend
-hearts, refill stamina and quicken your paws, and earn the journal's twenty-two
+hearts, refill stamina and quicken your paws, and earn the journal's twenty-four
 vale honours — from First Cast and First Flight to Keeper of the Golden Fish,
 Keeper of the Sky, Treasure Digger, Lantern Racer, Friend of the
-Festival, Derby Champion, Master Keeper and Vale Gardener — along the way.
+Festival, Derby Champion, Master Keeper, Vale Gardener and Vale Wayfarer —
+along the way.
 
 **Miso the cat trots at your heels.** Your ginger companion bounds after you
 on foot, rides shotgun in the cart and peeks over the balloon basket, and her
@@ -117,6 +118,21 @@ leave the garden, harvest when you come home; closing the page freezes
 every bed exactly as saved, with no offline growth. First Harvest and
 Vale Gardener (12 harvests of all three kinds) join the journal's honours.
 
+**Eight waystones, one step between landmarks.** Beside every landmark
+stands a sleeping **🌀 Waystone Lantern** — at the village's east meadow
+gate, in Pinewood's shade, past Keeper June's lighthouse door, in the
+windmill wheat, west of the sakura grove, below the Ember Ridge peaks, at
+the castle's ruined west gate and north-east of the harbour dock. The
+first journey to each is still made the long way — on foot, by cart, by
+boat or by balloon — but press E to light a waystone and it becomes a
+door: E again at any lit lantern opens the travel panel, and keys 1–8 (or
+a click) step you and Miso out beside any other lit waystone, under its
+pillar of light. Lighting pays 20 coins, the compass marks a nearby
+unlit waystone, lit lanterns ring gold on the valley map, and
+the First Waystone and Vale Wayfarer honours mark the network's growth.
+The one rule: no shortcuts while a clock runs — waystone travel closes
+during the cart time trial and the fishing derby.
+
 Villagers wander their home landmarks with things to say (Rosa sells festival
 buns under the lantern strings; Pip will tell you where the eels hide), shadow
 wisps drift out after dark and hunt your lantern (scatter them with a flare),
@@ -127,7 +143,7 @@ quickens bites, raises rare fish, pays derby points ×1.5 and waters the
 garden. Twenty star
 shards hide where the roads bend. Progress — quest, coins, fish, journal,
 treasure, trial best, derby best, wins and medals, workshop crafts, garden
-beds mid-growth and all — saves in
+beds mid-growth, lit waystones and all — saves in
 localStorage, so Continue picks the journey up where you left it. Everything is drawn and sounded procedurally on one canvas: no images, no
 libraries, no network requests.
 
@@ -145,6 +161,7 @@ libraries, no network requests.
 | E at the 🏆 derby board | Start the 90-second fishing derby at the harbour — any bank scores, combos and rain ×1.5, live leaderboard vs Pip, June and Rosa (Esc calls it off) |
 | E at the 🔨 workshop bench | Craft upgrades with coins — boots, lantern, golden hook, satchel, cart gears, balloon silk, festival tonic (keys 1–7 or click; Esc steps away) |
 | E at a 🌻 garden bed | Plant the selected seed / water the crop / harvest when ripe — 🍓 berries, 🎃 pumpkins, 🍈 melons; rain waters and speeds growth |
+| E at a 🌀 waystone | Light the lantern, then travel between lit waystones — 8 in all, one beside every landmark (keys 1–8 or click; closed during the trial and derby) |
 | R (at the garden) | Cycle the seed to plant next |
 | Q | Fish at a 🎣 bank — cast, wait for the !, reel (rain: faster bites, rarer fish) |
 | C | Cook a caught fish at a 🔥 campfire |
@@ -153,7 +170,7 @@ libraries, no network requests.
 | G | Ride / land the 🎈 festival balloon — thread the ⭕ sky rings |
 | W/S + A/D in a vehicle | Drive and steer (WASD steers the balloon) |
 | Space | Lantern flare — scatters shadow wisps |
-| M | Full valley map with landmarks, fishing banks, campfires, balloon, sky rings, ? treasure clues, 🏁 race, 📌 commission, 🏆 derby board, 🔨 workshop and 🌻 garden |
+| M | Full valley map with landmarks, fishing banks, campfires, balloon, sky rings, ? treasure clues, 🏁 race, 📌 commission, 🏆 derby board, 🔨 workshop, 🌻 garden and 🌀 waystones |
 | P / Esc | Pause (Esc calls off a running time trial or fishing derby) |
 | H | Help |
 | N | Mute |

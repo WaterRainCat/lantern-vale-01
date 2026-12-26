@@ -13,6 +13,8 @@ import { DERBY_BOARD, DERBY_SECONDS, derbyStandings, nextMedal,
 import { WORKSHOP, CRAFTS, hasCraft, craftsOwned,
   nextAffordableCraft } from './workshop.js';
 import { GARDEN, ripeCount, growingCount, nextRipeSeconds } from './garden.js';
+import { WAYSTONES, isWaystoneLit, waystonesLitCount,
+  nearestUnlitWaystone } from './waystones.js';
 import { clamp } from './random.js';
 
 export function panel(g, x, y, w, h, r = 16) {
@@ -126,12 +128,12 @@ export function drawQuestTracker(g, state, width) {
       : affordable
         ? `🔨 ${affordable.name} ${affordable.price}🪙!`
         : `🔨 workshop ${metres(WORKSHOP.x, WORKSHOP.y)}m`;
-    nearby = `✦ Nearby: 🎈 ${dockD}m${canBoard ? ' (G)' : ''} · ⭕ ${state.skyRings.length}/12 · 💰 ${state.treasuresDug.length}/10 · ${bench}`;
+    nearby = `✦ Nearby: 🎈 ${dockD}m${canBoard ? ' (G)' : ''} · ⭕ ${state.skyRings.length}/12 · 💰 ${state.treasuresDug.length}/10 · 🌀 ${waystonesLitCount(state)}/8 · ${bench}`;
   } else {
     const dockD = metres(state.balloon.x, state.balloon.y);
     nearby = canBoard
-      ? `✦ Nearby: 🎈 balloon (G) · 🐱 Miso · 💰 ${state.treasuresDug.length}/10 · 🔨 crafts ${craftsOwned(state)}/6`
-      : `✦ Nearby: 🎈 ${dockD}m · 🐱 Miso · 💰 ${state.treasuresDug.length}/10 · 🔨 crafts ${craftsOwned(state)}/6`;
+      ? `✦ Nearby: 🎈 balloon (G) · 🐱 Miso · 💰 ${state.treasuresDug.length}/10 · 🌀 ${waystonesLitCount(state)}/8 · 🔨 crafts ${craftsOwned(state)}/6`
+      : `✦ Nearby: 🎈 ${dockD}m · 🐱 Miso · 💰 ${state.treasuresDug.length}/10 · 🌀 ${waystonesLitCount(state)}/8 · 🔨 crafts ${craftsOwned(state)}/6`;
   }
   if (commission) {
     let commissionSize = narrow ? 13.5 : 15;
@@ -244,6 +246,16 @@ export function drawCompass(g, state, width) {
     while (rel < -Math.PI) rel += Math.PI * 2;
     const x = cx + clamp(rel, -1.15, 1.15) * spread;
     text(g, '🔨', x, 44, narrow ? 14 : 16, COLOURS.gold, 'center');
+  }
+  // The nearest unlit waystone, until the whole network burns.
+  const unlit = nearestUnlitWaystone(state);
+  if (unlit && unlit.d < 950) {
+    let rel = Math.atan2(unlit.waystone.y - state.player.y,
+      unlit.waystone.x - state.player.x) - heading;
+    while (rel > Math.PI) rel -= Math.PI * 2;
+    while (rel < -Math.PI) rel += Math.PI * 2;
+    const x = cx + clamp(rel, -1.15, 1.15) * spread;
+    text(g, '🌀', x, 44, narrow ? 14 : 16, COLOURS.gold, 'center');
   }
   // A ripe garden calls out on the compass until it is harvested.
   if (ripeCount(state) > 0) {
@@ -377,6 +389,23 @@ function drawMapContents(g, state, x, y, w, h, labels) {
       g.beginPath(); g.arc(x + GARDEN.x * sx - 46, y + GARDEN.y * sy + 40, 13, 0, 7); g.stroke();
     }
     text(g, '🌻', x + GARDEN.x * sx - 46, y + GARDEN.y * sy + 47, 19, '#fff6e3', 'center');
+    // The eight waystone lanterns: lit ones ringed in gold (fast travel),
+    // sleeping ones dim until the keeper reaches and lights them.
+    const waystoneNudge = {
+      'waystone-village': [26, 16], 'waystone-pinewood': [30, 20],
+      'waystone-windmill': [-32, 18], 'waystone-harbour': [34, 22],
+    };
+    for (const stone of WAYSTONES) {
+      const [nx, ny] = waystoneNudge[stone.id] || [0, 0];
+      const mx = x + stone.x * sx + nx, my = y + stone.y * sy + ny;
+      if (isWaystoneLit(state, stone.id)) {
+        g.strokeStyle = '#ffbe2e'; g.lineWidth = 2.6;
+        g.beginPath(); g.arc(mx, my, 12, 0, 7); g.stroke();
+      }
+      g.globalAlpha = isWaystoneLit(state, stone.id) ? 1 : 0.55;
+      text(g, '🌀', mx, my + 6, 16, '#fff6e3', 'center');
+      g.globalAlpha = 1;
+    }
     const pinTarget = commissionTarget(state);
     if (pinTarget && Math.hypot(pinTarget.x - NOTICE_BOARD.x, pinTarget.y - NOTICE_BOARD.y) > 60) {
       const mx = x + pinTarget.x * sx, my = y + pinTarget.y * sy;
@@ -504,6 +533,14 @@ export function drawMinimap(g, state, width) {
       text(g, '🌻', mx, my + 7, 16, '#ffd166', 'center');
     }
   }
+  for (const stone of WAYSTONES) {
+    const mx = cx + (stone.x - state.player.x) * scale;
+    const my = cy + (stone.y - state.player.y) * scale;
+    if (Math.hypot(mx - cx, my - cy) > r - 12) continue;
+    g.globalAlpha = isWaystoneLit(state, stone.id) ? 1 : 0.6;
+    text(g, '🌀', mx, my + 6, 15, '#ffd166', 'center');
+    g.globalAlpha = 1;
+  }
   const target = objectiveTarget(state);
   if (target) {
     const mx = cx + (target[0] - state.player.x) * scale;
@@ -544,9 +581,8 @@ export function drawMinimap(g, state, width) {
 
 export function drawBigMap(g, state, width, height) {
   g.fillStyle = 'rgba(16,24,38,0.88)'; g.fillRect(0, 0, width, height);
-  const legend = '⭐ quest   ·   📌 commission   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire   ·   🎈 balloon   ·   ⭕ ring   ·   ? treasure clue   ·   🏁 race   ·   🏆 derby   ·   🔨 workshop   ·   🌻 garden   ·   ➤ you   M / Esc';
-  g.font = `16.5px ${FONT}`;
-  const legendW = g.measureText(legend).width;
+  const legend = '⭐ quest   ·   📌 commission   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire   ·   🎈 balloon   ·   ⭕ ring   ·   ? treasure clue   ·   🏁 race   ·   🏆 derby   ·   🔨 workshop   ·   🌻 garden   ·   🌀 waystone   ·   ➤ you   M / Esc';
+  const legendW = measuredWidth(g, legend, 16.5);
   // The one-line legend is wider than the panel on small windows (it spilled
   // past both edges at 800×500): there it wraps to two lines and the map
   // gives up a little height so the panel still fits the window.
@@ -566,13 +602,13 @@ export function drawBigMap(g, state, width, height) {
   if (twoLine) {
     const legendLines = [
       '⭐ quest   ·   📌 commission   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire',
-      '🎈 balloon   ·   ⭕ sky ring   ·   ? treasure clue   ·   🏁 race   ·   🏆 derby   ·   🔨 workshop   ·   🌻 garden   ·   ➤ you   M / Esc',
+      '🎈 balloon · ⭕ ring · ? treasure · 🏁 race · 🏆 derby · 🔨 workshop · 🌻 garden · 🌀 waystone · ➤ you · M/Esc',
     ];
     legendLines.forEach((line, i) => {
       let size = 16.5;
-      g.font = `${size}px ${FONT}`;
-      if (g.measureText(line).width > w + 12) {
-        size = Math.max(12, size * (w + 12) / g.measureText(line).width);
+      const lineW = measuredWidth(g, line, size);
+      if (lineW > w + 12) {
+        size = Math.max(12, size * (w + 12) / lineW);
       }
       text(g, line, width / 2, y + h + 28 + i * 24, size, COLOURS.paper, 'center');
     });
@@ -612,7 +648,7 @@ export function drawControlsHint(g, state, width, height) {
          : state.riding.kind === 'cart' ? 'W/S drive · A/D steer · F out · E race at 🏁'
          : 'W/S sail · A/D steer · F get out']
     : ['WASD move · Shift sprint · Space flare',
-       'E talk/pet/plant · 🌻 R seed · 📌 · 🔨 · 🏆 · Q · G 🎈 · B · M'];
+       'E talk/pet/plant · 🌀 · 🌻 R · 📌 · 🔨 · 🏆 · Q · G · B · M'];
   panel(g, width - 348, height - 92, 330, 74);
   lines.forEach((l, i) => {
     // Fit inside the panel with a real margin (330 wide, text capped at
@@ -850,6 +886,67 @@ export function drawWorkshop(g, state, width, height, mouse) {
   }));
 }
 
+/**
+ * The waystone travel panel: the eight landmark lanterns, lit ones open
+ * as doors (keys 1–8 or click), the one you stand at marked, sleeping
+ * ones grey — they must be reached and lit before they will carry you.
+ */
+export function drawWaystones(g, state, width, height, mouse) {
+  g.fillStyle = 'rgba(16,24,38,0.62)'; g.fillRect(0, 0, width, height);
+  const scale = Math.min(1, (width - 40) / 760, (height - 40) / 640);
+  const vmx = 380 + (mouse.x - width / 2) / scale;
+  const vmy = 320 + (mouse.y - height / 2) / scale;
+  g.save();
+  g.translate(width / 2, height / 2); g.scale(scale, scale); g.translate(-380, -320);
+  panel(g, 0, 0, 760, 640, 22);
+  text(g, '🌀  Waystone Lanterns', 380, 52, 32, COLOURS.gold, 'center', true);
+  text(g, `Step from this lantern to any other you have lit · ${waystonesLitCount(state)}/8 lit · ${state.waystoneTravels || 0} journeys`,
+    380, 84, 16.5, COLOURS.paper, 'center');
+  const buttons = [];
+  WAYSTONES.forEach((stone, i) => {
+    const y = 96 + i * 56;
+    const lit = isWaystoneLit(state, stone.id);
+    const here = state.waystoneOpen === stone.id;
+    const open = lit && !here;
+    const hot = vmx >= 36 && vmx <= 724 && vmy >= y && vmy <= y + 48;
+    g.fillStyle = here ? 'rgba(255,207,92,0.2)'
+      : hot && open ? 'rgba(255,207,92,0.22)' : 'rgba(255,246,227,0.07)';
+    g.strokeStyle = here ? COLOURS.panelEdge
+      : open ? COLOURS.panelEdge : 'rgba(255,246,227,0.22)';
+    g.lineWidth = hot && open ? 3 : 1.8;
+    g.beginPath(); g.roundRect(36, y, 688, 48, 14); g.fill(); g.stroke();
+    g.globalAlpha = lit ? 1 : 0.5;
+    text(g, here ? '📍' : lit ? '🌀' : '💤', 78, y + 34, 27, COLOURS.paper, 'center');
+    text(g, `${i + 1}. ${stone.icon} ${stone.name}`, 112, y + 21, 18.5,
+      lit ? COLOURS.paper : 'rgba(255,246,227,0.55)', 'left', true);
+    text(g, lit ? stone.note : `${stone.note} — reach it and press E to light it`,
+      112, y + 40, 14.5, 'rgba(255,246,227,0.78)', 'left');
+    g.globalAlpha = 1;
+    text(g, here ? 'You are here' : lit ? 'Travel ▸' : 'Sleeping', 700, y + 31, 17,
+      here ? COLOURS.gold : lit ? '#9fe8bb' : 'rgba(255,246,227,0.45)',
+      'right', true);
+    buttons.push({ x: 36, y, w: 688, h: 48, label: `waystone:${stone.id}` });
+  });
+  let noteSize = 15.5;
+  const note = state.waystoneNote ||
+    'Keys 1–8 or click a lit lantern to travel. Esc to step away.';
+  g.font = `bold ${noteSize}px ${FONT}`;
+  const noteW = measuredWidth(g, note, noteSize, true);
+  if (noteW > 688) noteSize = Math.max(11.5, noteSize * 688 / noteW);
+  text(g, note, 380, 96 + WAYSTONES.length * 56 + 22, noteSize, '#ffd166', 'center', true);
+  const by = 96 + WAYSTONES.length * 56 + 34;
+  const closeHot = vmx >= 280 && vmx <= 480 && vmy >= by && vmy <= by + 40;
+  const close = button(g, 280, by, 200, 40, 'Step away', closeHot);
+  buttons.push({ ...close, label: 'waystone-close' });
+  g.restore();
+  return buttons.map((b) => ({
+    ...b,
+    x: width / 2 + (b.x - 380) * scale,
+    y: height / 2 + (b.y - 320) * scale,
+    w: b.w * scale, h: b.h * scale,
+  }));
+}
+
 /** The keeper's journal (B): fish codex on the left, achievements right. */
 export function drawJournal(g, state, width, height) {
   g.fillStyle = 'rgba(16,24,38,0.78)'; g.fillRect(0, 0, width, height);
@@ -865,11 +962,11 @@ export function drawJournal(g, state, width, height) {
   const journalStats = `🎣 ${state.fishTotal} caught · 📖 ${speciesKnown(state)}/8 species · ` +
     `⭕ rings ${state.skyRings.length}/12 · 💰 treasure ${state.treasuresDug.length}/10 · ` +
     `📌 commissions ${state.commissionsDone.length}/6 · 🔨 crafts ${craftsOwned(state)}/6 · 🏁 best ${formatRaceTime(state.raceBest)} · ` +
-    `🏆 derby best ${state.derbyBest ?? '—'}${state.derbyWins ? ` · wins ${state.derbyWins}` : ''} · 🌻 harvests ${state.cropsHarvested || 0}`;
+    `🏆 derby best ${state.derbyBest ?? '—'}${state.derbyWins ? ` · wins ${state.derbyWins}` : ''} · 🌻 harvests ${state.cropsHarvested || 0} · 🌀 waystones ${waystonesLitCount(state)}/8`;
   let statsSize = 16;
   g.font = `${statsSize}px ${FONT}`;
   const statsW = measuredWidth(g, journalStats, statsSize);
-  if (statsW > w - 48) statsSize = Math.max(12, statsSize * (w - 48) / statsW);
+  if (statsW > w - 110) statsSize = Math.max(11, statsSize * (w - 110) / statsW);
   text(g, journalStats, w / 2, y + 80, statsSize, COLOURS.paper, 'center');
   // Fish codex: two columns of four.
   text(g, 'Fish of the Vale', x + 40, y + 122, 20, COLOURS.gold, 'left', true);
@@ -889,30 +986,30 @@ export function drawJournal(g, state, width, height) {
   // Achievements.
   const ax = x + 592;
   text(g, 'Vale Honours', ax, y + 122, 20, COLOURS.gold, 'left', true);
-  // Twenty-two honours share the column the fourteen used to fill.
+  // Twenty-four honours share the column the fourteen used to fill.
   const honourStep = Math.min(32.5, 452 / ACHIEVEMENTS.length);
   ACHIEVEMENTS.forEach((a, i) => {
     const cy = y + 138 + i * honourStep;
     const done = state.achievements.includes(a.id);
-    // With twenty-two honours the rows are ~21px tall, so the name and its
+    // With twenty-four honours the rows are ~19px tall, so the name and its
     // detail shrink a notch to keep clear air between entries.
     const tight = honourStep < 28;
-    text(g, done ? '✅' : a.icon, ax + 14, cy, tight ? 13.5 : 15.5, COLOURS.paper, 'center');
-    text(g, a.name, ax + 40, cy - (tight ? 3 : 3), tight ? 12.5 : 14.5,
+    text(g, done ? '✅' : a.icon, ax + 14, cy, tight ? 12 : 15.5, COLOURS.paper, 'center');
+    text(g, a.name, ax + 40, cy - (tight ? 4 : 3), tight ? 11.5 : 14.5,
       done ? COLOURS.gold : COLOURS.paper, 'left', true);
-    let detailSize = tight ? 10 : 11.5;
+    let detailSize = tight ? 8.8 : 11.5;
     const detail = `${a.detail} · 🪙${a.reward}`;
     const detailW = measuredWidth(g, detail, detailSize);
     if (detailW > 252) {
-      detailSize = Math.max(9, detailSize * 252 / detailW);
+      detailSize = Math.max(8, detailSize * 252 / detailW);
     }
-    text(g, detail, ax + 40, cy + (tight ? 8.5 : 12), detailSize,
+    text(g, detail, ax + 40, cy + (tight ? 6.5 : 12), detailSize,
       'rgba(255,246,227,0.75)', 'left');
   });
   // Footer fits the panel like the stats line above it: measured with the
   // emoji allowance and shrunk to the panel width, never spilling past
   // its edges at a fixed size.
-  const journalFooter = '🐱 Miso sniffs out 💰 treasure · 📌 commissions · 🔨 workshop · 🌻 garden (E plant · R seed) · 🏁 trial · 🏆 derby · B / Esc';
+  const journalFooter = '🐱 Miso sniffs out 💰 treasure · 📌 commissions · 🔨 workshop · 🌻 garden (E plant · R seed) · 🌀 waystones (E light · E travel) · 🏁 trial · 🏆 derby · B / Esc';
   let footerSize = 15;
   const footerW = measuredWidth(g, journalFooter, footerSize);
   if (footerW > w - 48) footerSize = Math.max(11.5, footerSize * (w - 48) / footerW);
@@ -971,7 +1068,8 @@ export function drawTitle(g, width, height, hasSave, mouse, time) {
   // Feature chips: the whole game's contents at a glance, before Begin.
   const chips = ['📜 6 quest chapters', '🎈 balloon + 12 sky rings', '🎣 8 fish to journal',
     '🐱 Miso + 10 treasures', '🏁 cart time trial', '📌 commissions + 🎆 fireworks',
-    '🏆 fishing derby', '🔨 lantern workshop', '🌻 keeper’s garden'];
+    '🏆 fishing derby', '🔨 lantern workshop', '🌻 keeper’s garden',
+    '🌀 8 waystone lanterns'];
   g.font = `bold 15px ${FONT}`;
   const chipWs = chips.map((c) => g.measureText(c).width + 30);
   const chipsTotal = chipWs.reduce((a, b) => a + b, 0) + (chips.length - 1) * 10;
@@ -1028,6 +1126,7 @@ export function drawHelp(g, width, height, mouse) {
     ['E at the 🏆 derby board', '90-second fishing derby vs Pip, June & Rosa — rain pays ×1.5'],
     ['E at the 🔨 workshop', 'Spend coins on 6 permanent upgrades + a festival tonic (keys 1–7)'],
     ['E at a 🌻 garden bed', 'Plant, water, harvest when ripe — R cycles 🍓 🎃 🍈; rain waters'],
+    ['E at a 🌀 waystone', 'Light it, then travel between lit waystones (keys 1–8)'],
     ['F', 'Get in / out of the lantern cart or the firefly boat'],
     ['G', 'Ride / land the 🎈 festival balloon — thread the ⭕ sky rings'],
     ['W S + A D in a vehicle', 'Drive and steer; roads are faster than grass'],
@@ -1035,12 +1134,12 @@ export function drawHelp(g, width, height, mouse) {
     ['Q', 'Fish at a 🎣 bank: cast, wait for the !, press Q to reel'],
     ['C', 'Cook a fish at a 🔥 campfire — heals, quickens paws'],
     ['B', 'Keeper’s journal: fish codex and vale honours'],
-    ['M', 'Full valley map: landmarks, 🎣 banks, 🔥 fires, 🎈, ⭕, ? treasure, 🏁, 📌, 🏆, 🔨, 🌻'],
+    ['M', 'Full valley map: landmarks, 🎣 banks, 🔥 fires, 🎈, ⭕, ? treasure, 🏁, 📌, 🏆, 🔨, 🌻, 🌀'],
     ['P / Esc', 'Pause (Esc calls off a trial or derby)        H  this help        N  mute'],
     ['Mouse', 'Menus and dialogue'],
   ];
   rows.forEach(([key, what], i) => {
-    const y = 80 + i * 22;
+    const y = 92 + i * 20;
     // Both columns fit with the emoji safety allowance and a margin inside
     // the 840-wide panel (the M row's emoji line used to run past its edge).
     let keySize = 16.5;
@@ -1109,9 +1208,10 @@ export function drawVictory(g, state, width, height, mouse, time) {
     `💰  Treasure dug up: ${state.treasuresDug.length} / 10   ·   🏁  Cart trial best: ${formatRaceTime(state.raceBest)}`,
     `📌  Notice-board commissions: ${state.commissionsDone.length} / 6   ·   🔨  Workshop crafts: ${craftsOwned(state)} / 6`,
     `🏆  Fishing derby best: ${state.derbyBest ?? '—'} pts · wins ${state.derbyWins} · 🥇${state.derbyMedals.gold} 🥈${state.derbyMedals.silver} 🥉${state.derbyMedals.bronze}`,
+    `🌀  Waystone lanterns lit: ${waystonesLitCount(state)} / 8   ·   🌻  Garden harvests: ${state.cropsHarvested || 0}`,
     `⏱️  Journey time: ${mins}m ${String(secs).padStart(2, '0')}s`,
   ];
-  stats.forEach((s, i) => text(g, s, width / 2, height / 2 - 40 + i * 25, 18, COLOURS.paper, 'center', true));
+  stats.forEach((s, i) => text(g, s, width / 2, height / 2 - 48 + i * 23, 18, COLOURS.paper, 'center', true));
   const buttons = [];
   const bw = 360, bx = width / 2 - bw / 2;
   let by = height / 2 + 168;

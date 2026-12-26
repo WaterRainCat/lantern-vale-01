@@ -151,4 +151,10 @@ export const ACHIEVEMENTS = [
     detail: 'Harvest 12 crops of all 3 kinds in the Keeper’s Garden',
     check: (s) => (s.cropsHarvested || 0) >= 12 &&
       (s.cropKinds?.length || 0) >= 3 },
+  { id: 'first-waystone', icon: '🌀', name: 'First Waystone', reward: 40,
+    detail: 'Light a 🌀 waystone lantern (E) — lit waystones are fast travel',
+    check: (s) => (s.waystonesLit?.length || 0) >= 1 },
+  { id: 'vale-wayfarer', icon: '🧭', name: 'Vale Wayfarer', reward: 250,
+    detail: 'Light all 8 🌀 waystone lanterns, one beside every landmark',
+    check: (s) => (s.waystonesLit?.length || 0) >= 8 },
 ];
