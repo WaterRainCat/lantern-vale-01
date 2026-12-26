@@ -34,10 +34,10 @@ hold their own catch: cast with Q, watch the bobber, and reel the instant the
 blossoms, star trout in the pine pond, moon eels that only bite after dark,
 and the legendary Golden Lanternfish that rises only at dusk, exactly when the
 lantern strings come on. Cook a catch at any of the four campfires (C) to mend
-hearts, refill stamina and quicken your paws, and earn the journal's twenty
+hearts, refill stamina and quicken your paws, and earn the journal's twenty-two
 vale honours — from First Cast and First Flight to Keeper of the Golden Fish,
 Keeper of the Sky, Treasure Digger, Lantern Racer, Friend of the
-Festival, Derby Champion and Master Keeper — along the way.
+Festival, Derby Champion, Master Keeper and Vale Gardener — along the way.
 
 **Miso the cat trots at your heels.** Your ginger companion bounds after you
 on foot, rides shotgun in the cart and peeks over the balloon basket, and her
@@ -98,15 +98,36 @@ Every system in the vale pays coins — quests, landmarks, treasure,
 commissions, the trial, the derby — and now every system can be sharpened
 with them.
 
+**Plant a seed, watch the vale grow it.** South-west of the plaza, the
+**🌻 Keeper's Garden** fences in six tilled beds. Stand at a bed and press
+E to plant the selected seed — **R** cycles 🍓 Star Berries (10 🪙, ripe in
+~70s, sell for 40), 🎃 Moon Pumpkins (18 → 68, ~130s) and 🍈 Festival
+Melons (30 → 95, ~240s) — press E again to water it (watered crops grow
+1.7× faster; rain waters every bed and grows them 2.2×, so a shower is a
+gardener's friend as much as a derby angler's), and harvest when the bed
+glows ripe. No crop is simply best: berries turn over fastest and pay the
+best profit per minute if you keep replanting, pumpkins are the steady
+middle, and melons pay the most per bed per trip for the fewest visits
+but tie up the most coins for the longest. Sprouts leaf out in the soil,
+growth pips fill under each bed, a ripe crop calls out on the quest
+tracker and compass wherever you are in the vale, and harvesting sells
+on the spot and refills your stamina. In-game, crops keep growing while
+you read the map, race the trial or fish the derby — plant before you
+leave the garden, harvest when you come home; closing the page freezes
+every bed exactly as saved, with no offline growth. First Harvest and
+Vale Gardener (12 harvests of all three kinds) join the journal's honours.
+
 Villagers wander their home landmarks with things to say (Rosa sells festival
 buns under the lantern strings; Pip will tell you where the eels hide), shadow
 wisps drift out after dark and hunt your lantern (scatter them with a flare),
 ducks paddle Mirror Lake, butterflies work the meadows, fireflies and paper
 lanterns rise at dusk, and the sun rolls through dawn, day, dusk and a starry
 night while petals or rain showers pass over — rain you can fish by, since it
-quickens bites, raises rare fish and pays derby points ×1.5. Twenty star
+quickens bites, raises rare fish, pays derby points ×1.5 and waters the
+garden. Twenty star
 shards hide where the roads bend. Progress — quest, coins, fish, journal,
-treasure, trial best, derby best, wins and medals, workshop crafts and all — saves in
+treasure, trial best, derby best, wins and medals, workshop crafts, garden
+beds mid-growth and all — saves in
 localStorage, so Continue picks the journey up where you left it. Everything is drawn and sounded procedurally on one canvas: no images, no
 libraries, no network requests.
 
@@ -123,6 +144,8 @@ libraries, no network requests.
 | E at the 📌 notice board | Take the next village commission (6 in all) — hand-ins end in 🎆 fireworks; all six done, E launches a show |
 | E at the 🏆 derby board | Start the 90-second fishing derby at the harbour — any bank scores, combos and rain ×1.5, live leaderboard vs Pip, June and Rosa (Esc calls it off) |
 | E at the 🔨 workshop bench | Craft upgrades with coins — boots, lantern, golden hook, satchel, cart gears, balloon silk, festival tonic (keys 1–7 or click; Esc steps away) |
+| E at a 🌻 garden bed | Plant the selected seed / water the crop / harvest when ripe — 🍓 berries, 🎃 pumpkins, 🍈 melons; rain waters and speeds growth |
+| R (at the garden) | Cycle the seed to plant next |
 | Q | Fish at a 🎣 bank — cast, wait for the !, reel (rain: faster bites, rarer fish) |
 | C | Cook a caught fish at a 🔥 campfire |
 | B | Keeper's journal — fish codex and vale honours |
@@ -130,7 +153,7 @@ libraries, no network requests.
 | G | Ride / land the 🎈 festival balloon — thread the ⭕ sky rings |
 | W/S + A/D in a vehicle | Drive and steer (WASD steers the balloon) |
 | Space | Lantern flare — scatters shadow wisps |
-| M | Full valley map with landmarks, fishing banks, campfires, balloon, sky rings, ? treasure clues, 🏁 race, 📌 commission, 🏆 derby board and 🔨 workshop |
+| M | Full valley map with landmarks, fishing banks, campfires, balloon, sky rings, ? treasure clues, 🏁 race, 📌 commission, 🏆 derby board, 🔨 workshop and 🌻 garden |
 | P / Esc | Pause (Esc calls off a running time trial or fishing derby) |
 | H | Help |
 | N | Mute |

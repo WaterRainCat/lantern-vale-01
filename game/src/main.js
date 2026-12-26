@@ -1,8 +1,9 @@
 // Lantern Vale: an open-world valley you cross on foot, by lantern cart and by
 // boat. This module owns the game state and loop — movement and driving, quests
 // and dialogue, pickups, discovery, weather and the day-night cycle, and the
-// ninety-second Lantern Fishing Derby at the harbour trophy board, and the
-// Lantern Workshop workbench where the vale's coins buy permanent upgrades —
+// ninety-second Lantern Fishing Derby at the harbour trophy board, the
+// Lantern Workshop workbench where the vale's coins buy permanent upgrades,
+// and the Keeper's Garden where seeds grow into a harvest —
 // while render.js draws the world and hud.js draws everything over it.
 import { WORLD, DAY_SECONDS, WALK_SPEED, SPRINT_SPEED, CART_MAX_SPEED,
   BOAT_MAX_SPEED, INTERACT_RADIUS, FLARE_RADIUS } from './config.js';
@@ -30,6 +31,9 @@ import { NOTICE_BOARD, NOTICE_BOARD_RADIUS, COMMISSIONS, commissionById, nextCom
 import { TREASURES, RACE_START, RACE_CHECKPOINTS, RACE_TIMEOUT, CHECKPOINT_RADIUS,
   RACE_START_RADIUS, CLUE_RADIUS, SENSE_RADIUS, SHARD_SENSE_RADIUS,
   makeMiso, nearestUndugTreasure, raceTarget, formatRaceTime, raceReward } from './adventure.js';
+import { GARDEN, PLOTS, PLOT_RADIUS, CROPS, cropById, makeGardenPlots,
+  emptyPlot, plotStage, secondsToRipe, stepGarden, ripeCount,
+  sanitizeGarden } from './garden.js';
 import { saveGame, loadGame, clearSave } from './save.js';
 import { stageShot } from './shots.js';
 import { clamp, distance } from './random.js';
@@ -77,6 +81,8 @@ function freshState() {
     derbyMedals: { gold: 0, silver: 0, bronze: 0 },
     fireworks: [], fireworkTimer: 4, fireworkCooldown: 0,
     crafts: [], tonicsDrunk: 0, workshopOpen: false, workshopNote: '',
+    gardenPlots: makeGardenPlots(), gardenSeed: 0,
+    cropsPlanted: 0, cropsHarvested: 0, cropKinds: [],
     flareRadius: FLARE_RADIUS,
     hasCast: false, seenMap: false, guideRewarded: false, guideTimer: 0,
     playSeconds: 0, saveTimer: 0, prompt: '', nearPlace: 'village',
@@ -793,6 +799,65 @@ function stepMiso(dt) {
   }
 }
 
+// ---- the Keeper's Garden ----------------------------------------------------
+// E on a bed does the obvious thing: plant the selected seed (R cycles it),
+// water a dry growing crop, or harvest a ripe one for coins. Rain waters
+// every bed and grows them fastest, so a shower is a gardener's friend too.
+function useGardenPlot(index) {
+  const plot = state.gardenPlots[index];
+  const bed = PLOTS[index];
+  const crop = cropById(plot.crop);
+  if (!crop) {
+    const seed = CROPS[state.gardenSeed] || CROPS[0];
+    if (state.coins < seed.seed) {
+      floater(bed.x, bed.y - 90,
+        `${seed.icon} ${seed.name} seeds cost ${seed.seed} 🪙 — you have ${state.coins}`);
+      playSplash();
+      announce(`Not enough coins for ${seed.name} seeds. Press R for a cheaper seed.`);
+      return;
+    }
+    state.coins -= seed.seed;
+    state.gardenPlots[index] = { crop: seed.id, growth: 0,
+      watered: state.weather === 'rain', notified: false };
+    state.cropsPlanted += 1;
+    playDig();
+    floater(bed.x, bed.y - 90, `${seed.icon} ${seed.name} planted · −${seed.seed} 🪙`);
+    announce(`${seed.name} planted. ${state.weather === 'rain'
+      ? 'The rain is already watering it.' : 'Press E again to water it — watered crops grow 1.7× faster.'}`);
+    persist();
+    return;
+  }
+  if (plotStage(plot) === 3) {
+    state.gardenPlots[index] = emptyPlot();
+    state.coins += crop.sell;
+    state.cropsHarvested += 1;
+    if (!state.cropKinds.includes(crop.id)) state.cropKinds.push(crop.id);
+    state.stamina = 1;
+    playCatch();
+    floater(bed.x, bed.y - 100, `${crop.icon} ${crop.name} harvested +${crop.sell} 🪙`);
+    state.catchCard = { icon: crop.icon, life: 3.6,
+      title: `${crop.name} harvested!`,
+      sub: `Sold at the garden gate for ${crop.sell} 🪙 · ${state.cropsHarvested} harvests · R picks the next seed` };
+    announce(`${crop.name} harvested and sold for ${crop.sell} coins.`);
+    checkAchievements();
+    persist();
+    return;
+  }
+  if (!plot.watered) {
+    plot.watered = true;
+    playSplash();
+    floater(bed.x, bed.y - 90,
+      `💧 ${crop.icon} ${crop.name} watered · ripe in ~${Math.ceil(secondsToRipe(plot, state.weather))}s`);
+    announce(`${crop.name} watered. It will grow 1.7 times faster.`);
+    persist();
+    return;
+  }
+  const left = Math.ceil(secondsToRipe(plot, state.weather));
+  floater(bed.x, bed.y - 90,
+    `${crop.icon} ${crop.name} ${Math.floor(plot.growth * 100)}% · ripe in ~${left}s`);
+  announce(`${crop.name} is ${Math.floor(plot.growth * 100)} percent grown, ripe in about ${left} seconds.`);
+}
+
 function nearestInteract() {
   const p = state.player;
   let best = null;
@@ -876,13 +941,28 @@ function nearestInteract() {
         act: () => useWorkshop() };
     }
   }
+  PLOTS.forEach((bed, index) => {
+    const d = distance(p.x, p.y, bed.x, bed.y);
+    if (d >= PLOT_RADIUS || (best && d >= best.d)) return;
+    const plot = state.gardenPlots[index];
+    const crop = cropById(plot.crop);
+    const seed = CROPS[state.gardenSeed] || CROPS[0];
+    const label = !crop
+      ? `E · 🌻 Plant ${seed.icon} ${seed.name} (${seed.seed} 🪙 → ${seed.sell} 🪙) · R seed`
+      : plotStage(plot) === 3
+        ? `E · 🌻 Harvest ${crop.icon} ${crop.name} (+${crop.sell} 🪙)`
+        : !plot.watered
+          ? `E · 💧 Water ${crop.icon} ${crop.name} (${Math.floor(plot.growth * 100)}%)`
+          : `E · ${crop.icon} ${crop.name} ${Math.floor(plot.growth * 100)}% · ripe in ~${Math.ceil(secondsToRipe(plot, state.weather))}s`;
+    best = { d, kind: 'garden', label, act: () => useGardenPlot(index) };
+  });
   // Petting Miso is the fallback E: she follows close, so her score carries
   // a penalty — and a campfire, shrine, treasure mound, the race flags, the
   // notice board or the derby board in range always win the key outright,
   // however close she is sitting.
   const misoD = distance(p.x, p.y, state.miso.x, state.miso.y);
   const keyPriority = best &&
-    ['campfire', 'shrine', 'race', 'treasure', 'board', 'derby', 'workshop'].includes(best.kind);
+    ['campfire', 'shrine', 'race', 'treasure', 'board', 'derby', 'workshop', 'garden'].includes(best.kind);
   if (misoD < 104 && !keyPriority && (!best || misoD + 110 < best.d)) {
     best = { d: misoD + 110, kind: 'miso', label: 'E · Pet Miso 🐱', act: () => petMiso() };
   }
@@ -1166,6 +1246,8 @@ function startJourney(continueSave) {
         ? [...new Set(saved.crafts.filter((id) =>
           craftById(id) && !craftById(id).repeatable))] : [],
       tonicsDrunk: Math.max(0, saved.tonicsDrunk | 0),
+      // The Keeper's Garden defaults cleanly for older saves.
+      ...sanitizeGarden(saved),
     });
     if (saved.activeCommission && commissionById(saved.activeCommission.id) &&
         !state.commissionsDone.includes(saved.activeCommission.id)) {
@@ -1298,6 +1380,21 @@ function update(dt, time) {
   // The derby clock runs even with the map or journal open — the rivals do
   // not stop fishing while you read.
   stepDerby(dt);
+  // Crops keep growing while the map or journal is open, like the derby
+  // clock — and a ripe bed calls out wherever in the vale you are.
+  if (!shot) {
+    const ripened = stepGarden(state, dt);
+    if (ripened.length) {
+      const ripe = ripeCount(state);
+      banner('🌻', ripened.length === 1
+        ? `${ripened[0].icon} ${ripened[0].name} ripe!`
+        : `${ripened.length} crops ripe in the garden!`,
+      `Harvest at the 🌻 Keeper's Garden south-west of the plaza (${ripe} ripe)`);
+      playPickup();
+      announce(`A crop is ripe in the Keeper's Garden. ${ripe} ripe in all.`);
+      persist();
+    }
+  }
   if (state.mapOpen || state.journalOpen) return;
   if (state.workshopOpen) {
     // The bench owns the frame: 1–7 (or a click on a row) crafts, E or Esc
@@ -1321,6 +1418,15 @@ function update(dt, time) {
     state.dialogue = null;
     endFrameSoon();
     return;
+  }
+  if (wasPressed('r') && !state.riding && !state.flying && !state.dialogue &&
+      distance(state.player.x, state.player.y, GARDEN.x, GARDEN.y) < 360) {
+    state.gardenSeed = (state.gardenSeed + 1) % CROPS.length;
+    const seed = CROPS[state.gardenSeed];
+    floater(state.player.x, state.player.y - 110,
+      `${seed.icon} ${seed.name} · seed ${seed.seed} 🪙 → ${seed.sell} 🪙 · ~${seed.growSeconds}s`);
+    playTalk();
+    announce(`Seed selected: ${seed.name}, ${seed.seed} coins, sells for ${seed.sell}.`);
   }
   if (wasPressed('f') && !state.flying) toggleRide();
   if (wasPressed('g')) toggleBalloon();

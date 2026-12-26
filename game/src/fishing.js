@@ -144,4 +144,11 @@ export const ACHIEVEMENTS = [
   { id: 'master-keeper', icon: '🛠️', name: 'Master Keeper', reward: 300,
     detail: 'Craft all 6 Lantern Workshop upgrades',
     check: (s) => (s.crafts?.length || 0) >= 6 },
+  { id: 'first-harvest', icon: '🌻', name: 'First Harvest', reward: 50,
+    detail: 'Harvest a crop from the 🌻 Keeper’s Garden (E plant · R seed)',
+    check: (s) => (s.cropsHarvested || 0) >= 1 },
+  { id: 'vale-gardener', icon: '🧑‍🌾', name: 'Vale Gardener', reward: 200,
+    detail: 'Harvest 12 crops of all 3 kinds in the Keeper’s Garden',
+    check: (s) => (s.cropsHarvested || 0) >= 12 &&
+      (s.cropKinds?.length || 0) >= 3 },
 ];

@@ -10,6 +10,7 @@ import { TREASURES, RACE_START, RACE_CHECKPOINTS } from './adventure.js';
 import { NOTICE_BOARD, COMMISSIONS } from './commissions.js';
 import { DERBY_BOARD, formatDerbyTime } from './derby.js';
 import { WORKSHOP, PERMANENT_CRAFTS, hasCraft, craftsOwned } from './workshop.js';
+import { GARDEN, GARDEN_SIGN, PLOTS, cropById, plotStage, ripeCount } from './garden.js';
 import { clamp, lerp } from './random.js';
 
 let terrain = null;
@@ -1795,6 +1796,118 @@ function drawWorkshopBench(g, state, time, darkness) {
   g.fillStyle = '#ffcf5c'; g.fillText(sign, x, y - 172);
 }
 
+/** The Keeper's Garden south-west of the plaza, ground layer: six tilled
+ * beds inside a low fence, crops that visibly sprout, leaf out and glow
+ * ripe — the bed itself is the progress bar. Beds and fence are flat
+ * ground, so they draw before the depth-sorted props: a keeper standing
+ * in the garden's north half walks over the soil instead of being hidden
+ * behind the whole plot (the garden used to sort by its south fence). */
+function drawGardenGround(g, state, time) {
+  const plots = state.gardenPlots || [];
+  // Fence around the beds, with a gap on the plaza side.
+  g.strokeStyle = '#8a623d'; g.lineWidth = 5; g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(312, 1796); g.lineTo(688, 1796); g.lineTo(688, 2018);
+  g.lineTo(312, 2018); g.closePath(); g.stroke();
+  g.fillStyle = '#7c5233';
+  for (let x = 312; x <= 688; x += 47) { g.fillRect(x - 4, 1778, 8, 30); g.fillRect(x - 4, 2000, 8, 30); }
+  for (let y = 1843; y <= 1971; y += 47) { g.fillRect(308, y - 4, 8, 30); g.fillRect(684, y - 4, 8, 30); }
+  PLOTS.forEach((bed, i) => {
+    const plot = plots[i] || { crop: null, growth: 0 };
+    const crop = cropById(plot.crop);
+    const stage = plotStage(plot);
+    shadow(g, bed.x, bed.y + 30, 52, 10);
+    // Tilled soil: darker when watered, furrows either way.
+    g.fillStyle = plot.watered && crop ? '#5d3d22' : '#8a623d';
+    g.beginPath(); g.roundRect(bed.x - 50, bed.y - 34, 100, 68, 10); g.fill();
+    g.strokeStyle = 'rgba(60,38,20,0.65)'; g.lineWidth = 3;
+    g.beginPath(); g.roundRect(bed.x - 50, bed.y - 34, 100, 68, 10); g.stroke();
+    g.strokeStyle = 'rgba(60,38,20,0.45)'; g.lineWidth = 3;
+    for (const dy of [-18, 0, 18]) {
+      g.beginPath(); g.moveTo(bed.x - 42, bed.y + dy);
+      g.lineTo(bed.x + 42, bed.y + dy); g.stroke();
+    }
+    if (!crop) {
+      g.font = '19px serif'; g.textAlign = 'center';
+      g.globalAlpha = 0.75 + Math.sin(time * 2.4 + i) * 0.2;
+      g.fillText('🌱', bed.x, bed.y + 7);
+      g.globalAlpha = 1;
+      return;
+    }
+    // Five plants per bed, sized by growth.
+    const spots = [[-30, -14], [0, -18], [30, -14], [-16, 12], [16, 12]];
+    spots.forEach(([dx, dy], j) => {
+      const px = bed.x + dx, py = bed.y + dy;
+      const sway = Math.sin(time * 2.2 + i * 1.7 + j) * 2;
+      if (stage === 1) {
+        g.strokeStyle = '#3e9e57'; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(px, py + 6);
+        g.quadraticCurveTo(px + sway, py - 6, px + sway, py - 12); g.stroke();
+        g.fillStyle = '#57b96e';
+        g.beginPath(); g.ellipse(px - 6 + sway, py - 12, 7, 4, -0.6, 0, 7); g.fill();
+        g.beginPath(); g.ellipse(px + 6 + sway, py - 14, 7, 4, 0.6, 0, 7); g.fill();
+      } else {
+        g.fillStyle = stage === 3 ? '#2e9e63' : '#3e9e57';
+        g.beginPath(); g.arc(px + sway * 0.4, py - 8, stage === 3 ? 15 : 12, 0, 7); g.fill();
+        g.fillStyle = 'rgba(255,246,227,0.25)';
+        g.beginPath(); g.arc(px - 5, py - 13, 6, 0, 7); g.fill();
+        if (stage === 3) {
+          g.font = '24px serif'; g.textAlign = 'center';
+          g.fillText(crop.icon, px, py - 2 + Math.sin(time * 3 + j) * 1.6);
+        } else if (plot.growth > 0.66) {
+          g.fillStyle = crop.colour;
+          g.beginPath(); g.arc(px, py - 6, 5, 0, 7); g.fill();
+        }
+      }
+    });
+    if (plot.watered && stage < 3) {
+      g.font = '15px serif'; g.textAlign = 'center';
+      g.fillText('💧', bed.x + 40, bed.y - 24 + Math.sin(time * 3 + i) * 2);
+    }
+    if (stage === 3) {
+      const pulse = 0.5 + Math.sin(time * 3.6 + i) * 0.22;
+      const glow = g.createRadialGradient(bed.x, bed.y - 12, 4, bed.x, bed.y - 12, 62);
+      glow.addColorStop(0, `rgba(255,207,92,${pulse})`);
+      glow.addColorStop(1, 'rgba(255,207,92,0)');
+      g.fillStyle = glow; g.beginPath(); g.arc(bed.x, bed.y - 12, 62, 0, 7); g.fill();
+      g.font = '20px serif'; g.textAlign = 'center';
+      g.fillText('✨', bed.x, bed.y - 52 + Math.sin(time * 3.2 + i) * 3);
+    } else {
+      // Growth pips under the bed.
+      for (let k = 0; k < 4; k += 1) {
+        g.fillStyle = plot.growth >= (k + 1) / 4 ? '#ffcf5c' : 'rgba(24,34,48,0.45)';
+        g.beginPath(); g.arc(bed.x - 21 + k * 14, bed.y + 44, 4, 0, 7); g.fill();
+      }
+    }
+  });
+}
+
+/** The garden's standing props — sunflower sign and gate sunflowers —
+ * depth-sorted with everything else, so they still occlude (and are
+ * occluded) like the other boards. */
+function drawGardenSign(g, state, time) {
+  // Sunflower sign at the gate, sized to its text like the other boards.
+  const ripe = ripeCount(state);
+  const sign = ripe ? `🌻 Garden · ${ripe} ripe! E` : "🌻 Keeper's Garden · E plant · R seed";
+  g.fillStyle = '#6b4a2f';
+  g.fillRect(GARDEN_SIGN.x - 5, GARDEN_SIGN.y - 6, 10, 44);
+  g.font = `bold 17.5px ${FONT}`; g.textAlign = 'center';
+  const w = g.measureText(sign).width + 32;
+  g.fillStyle = 'rgba(24,34,48,0.88)';
+  g.strokeStyle = COLOURS.panelEdge; g.lineWidth = 2.4;
+  g.beginPath(); g.roundRect(GARDEN_SIGN.x - w / 2, GARDEN_SIGN.y - 44, w, 36, 12);
+  g.fill(); g.stroke();
+  g.fillStyle = '#ffcf5c'; g.fillText(sign, GARDEN_SIGN.x, GARDEN_SIGN.y - 20);
+  // Two sunflowers flanking the gate, taller after dark lanterns aside.
+  for (const sx of [GARDEN.x - 196, GARDEN.x + 196]) {
+    g.strokeStyle = '#3e9e57'; g.lineWidth = 5;
+    g.beginPath(); g.moveTo(sx, 1818);
+    g.quadraticCurveTo(sx + Math.sin(time * 1.8 + sx) * 4, 1760, sx, 1732); g.stroke();
+    g.font = '34px serif'; g.textAlign = 'center';
+    g.fillText('🌻', sx, 1744);
+  }
+}
+
 /** Firework sparks over the rooftops: bright heads with short falling trails.
  * Drawn after the sky wash (like the night glows), or the night overlay
  * would dim them to nothing — they are light in the sky, not ground. */
@@ -1891,6 +2004,12 @@ export function drawWorld(g, view, state, scenery, time) {
   if (BALLOON_DOCK.x > left && BALLOON_DOCK.x < right &&
       BALLOON_DOCK.y > top && BALLOON_DOCK.y < bottom) drawBalloonDock(g, time);
   drawRoute(g, state.route, time);
+  // Garden beds and fence are ground: under every standing prop and
+  // character, wherever in the plot they stand.
+  if (GARDEN.x > left - 220 && GARDEN.x < right + 220 &&
+      GARDEN.y > top - 220 && GARDEN.y < bottom + 220) {
+    drawGardenGround(g, state, time);
+  }
   drawRaceCheckpoints(g, state, time, { left, right, top, bottom });
   // Pickups bobbing over the ground.
   for (const item of state.pickups) {
@@ -1980,6 +2099,13 @@ export function drawWorld(g, view, state, scenery, time) {
       WORKSHOP.y > top && WORKSHOP.y < bottom) {
     drawables.push({ y: WORKSHOP.y + 12,
       draw: () => drawWorkshopBench(g, state, time, darkness) });
+  }
+  if (GARDEN.x > left - 220 && GARDEN.x < right + 220 &&
+      GARDEN.y > top - 220 && GARDEN.y < bottom + 220) {
+    // Only the sign and gate sunflowers sort as standing props (their
+    // bases sit at the north fence); the beds already drew as ground.
+    drawables.push({ y: 1818,
+      draw: () => drawGardenSign(g, state, time) });
   }
   const p = state.player;
   if (state.riding) {

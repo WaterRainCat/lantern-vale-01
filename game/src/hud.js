@@ -12,6 +12,7 @@ import { DERBY_BOARD, DERBY_SECONDS, derbyStandings, nextMedal,
   formatDerbyTime, derbyLine } from './derby.js';
 import { WORKSHOP, CRAFTS, hasCraft, craftsOwned,
   nextAffordableCraft } from './workshop.js';
+import { GARDEN, ripeCount, growingCount, nextRipeSeconds } from './garden.js';
 import { clamp } from './random.js';
 
 export function panel(g, x, y, w, h, r = 16) {
@@ -110,6 +111,10 @@ export function drawQuestTracker(g, state, width) {
     nearby = `🏁 Time trial ${formatRaceTime(state.race.time)} · next: ${target.name} ${metres(target.x, target.y)} m`;
   } else if (state.derby) {
     nearby = `${derbyLine(state)} · 🎣 cast at any bank (Q)`;
+  } else if (ripeCount(state) > 0) {
+    nearby = `🌻 ${ripeCount(state)} crop${ripeCount(state) > 1 ? 's' : ''} ripe in the Keeper's Garden · ${metres(GARDEN.x, GARDEN.y)} m · E harvest`;
+  } else if (growingCount(state) > 0 && nextRipeSeconds(state) <= 45) {
+    nearby = `🌻 Garden: ${growingCount(state)} growing · next ripe in ~${Math.ceil(nextRipeSeconds(state))}s${state.weather === 'rain' ? ' · 🌧️ rain waters them' : ''}`;
   } else if (state.skyRings.length < 12) {
     const dockD = metres(state.balloon.x, state.balloon.y);
     // The workshop takes the last slot until every upgrade is crafted —
@@ -240,6 +245,15 @@ export function drawCompass(g, state, width) {
     const x = cx + clamp(rel, -1.15, 1.15) * spread;
     text(g, '🔨', x, 44, narrow ? 14 : 16, COLOURS.gold, 'center');
   }
+  // A ripe garden calls out on the compass until it is harvested.
+  if (ripeCount(state) > 0) {
+    let rel = Math.atan2(GARDEN.y - state.player.y,
+      GARDEN.x - state.player.x) - heading;
+    while (rel > Math.PI) rel -= Math.PI * 2;
+    while (rel < -Math.PI) rel += Math.PI * 2;
+    const x = cx + clamp(rel, -1.15, 1.15) * spread;
+    text(g, '🌻', x, 44, narrow ? 14 : 16, COLOURS.gold, 'center');
+  }
 }
 
 function drawMapContents(g, state, x, y, w, h, labels) {
@@ -357,6 +371,12 @@ function drawMapContents(g, state, x, y, w, h, labels) {
     text(g, '🏆', x + DERBY_BOARD.x * sx - 26, y + DERBY_BOARD.y * sy + 16, 20, '#fff6e3', 'center');
     // The Lantern Workshop bench, south-east of the village plaza.
     text(g, '🔨', x + WORKSHOP.x * sx + 34, y + WORKSHOP.y * sy + 22, 19, '#fff6e3', 'center');
+    // The Keeper's Garden south-west of the plaza; ripe crops ring in gold.
+    if (ripeCount(state) > 0) {
+      g.strokeStyle = '#ffbe2e'; g.lineWidth = 2.6;
+      g.beginPath(); g.arc(x + GARDEN.x * sx - 46, y + GARDEN.y * sy + 40, 13, 0, 7); g.stroke();
+    }
+    text(g, '🌻', x + GARDEN.x * sx - 46, y + GARDEN.y * sy + 47, 19, '#fff6e3', 'center');
     const pinTarget = commissionTarget(state);
     if (pinTarget && Math.hypot(pinTarget.x - NOTICE_BOARD.x, pinTarget.y - NOTICE_BOARD.y) > 60) {
       const mx = x + pinTarget.x * sx, my = y + pinTarget.y * sy;
@@ -477,6 +497,13 @@ export function drawMinimap(g, state, width) {
     const cl = d > r - 18 ? (r - 18) / d : 1;
     text(g, '🔨', cx + (mx - cx) * cl, cy + (my - cy) * cl + 7, 16, '#ffd166', 'center');
   }
+  {
+    const mx = cx + (GARDEN.x - state.player.x) * scale;
+    const my = cy + (GARDEN.y - state.player.y) * scale;
+    if (Math.hypot(mx - cx, my - cy) <= r - 12) {
+      text(g, '🌻', mx, my + 7, 16, '#ffd166', 'center');
+    }
+  }
   const target = objectiveTarget(state);
   if (target) {
     const mx = cx + (target[0] - state.player.x) * scale;
@@ -517,7 +544,7 @@ export function drawMinimap(g, state, width) {
 
 export function drawBigMap(g, state, width, height) {
   g.fillStyle = 'rgba(16,24,38,0.88)'; g.fillRect(0, 0, width, height);
-  const legend = '⭐ quest   ·   📌 commission   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire   ·   🎈 balloon   ·   ⭕ ring   ·   ? treasure clue   ·   🏁 race   ·   🏆 derby   ·   🔨 workshop   ·   ➤ you   M / Esc';
+  const legend = '⭐ quest   ·   📌 commission   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire   ·   🎈 balloon   ·   ⭕ ring   ·   ? treasure clue   ·   🏁 race   ·   🏆 derby   ·   🔨 workshop   ·   🌻 garden   ·   ➤ you   M / Esc';
   g.font = `16.5px ${FONT}`;
   const legendW = g.measureText(legend).width;
   // The one-line legend is wider than the panel on small windows (it spilled
@@ -539,7 +566,7 @@ export function drawBigMap(g, state, width, height) {
   if (twoLine) {
     const legendLines = [
       '⭐ quest   ·   📌 commission   ·   ● landmark   ·   🎣 fishing   ·   🔥 campfire',
-      '🎈 balloon   ·   ⭕ sky ring   ·   ? treasure clue   ·   🏁 race   ·   🏆 derby   ·   🔨 workshop   ·   ➤ you   M / Esc',
+      '🎈 balloon   ·   ⭕ sky ring   ·   ? treasure clue   ·   🏁 race   ·   🏆 derby   ·   🔨 workshop   ·   🌻 garden   ·   ➤ you   M / Esc',
     ];
     legendLines.forEach((line, i) => {
       let size = 16.5;
@@ -585,7 +612,7 @@ export function drawControlsHint(g, state, width, height) {
          : state.riding.kind === 'cart' ? 'W/S drive · A/D steer · F out · E race at 🏁'
          : 'W/S sail · A/D steer · F get out']
     : ['WASD move · Shift sprint · Space flare',
-       'E talk/pet/dig · 📌 · 🔨 workshop · 🏆 · Q fish · G 🎈 · B · M'];
+       'E talk/pet/plant · 🌻 R seed · 📌 · 🔨 · 🏆 · Q · G 🎈 · B · M'];
   panel(g, width - 348, height - 92, 330, 74);
   lines.forEach((l, i) => {
     // Fit inside the panel with a real margin (330 wide, text capped at
@@ -838,7 +865,7 @@ export function drawJournal(g, state, width, height) {
   const journalStats = `🎣 ${state.fishTotal} caught · 📖 ${speciesKnown(state)}/8 species · ` +
     `⭕ rings ${state.skyRings.length}/12 · 💰 treasure ${state.treasuresDug.length}/10 · ` +
     `📌 commissions ${state.commissionsDone.length}/6 · 🔨 crafts ${craftsOwned(state)}/6 · 🏁 best ${formatRaceTime(state.raceBest)} · ` +
-    `🏆 derby best ${state.derbyBest ?? '—'}${state.derbyWins ? ` · wins ${state.derbyWins}` : ''}`;
+    `🏆 derby best ${state.derbyBest ?? '—'}${state.derbyWins ? ` · wins ${state.derbyWins}` : ''} · 🌻 harvests ${state.cropsHarvested || 0}`;
   let statsSize = 16;
   g.font = `${statsSize}px ${FONT}`;
   const statsW = measuredWidth(g, journalStats, statsSize);
@@ -862,12 +889,12 @@ export function drawJournal(g, state, width, height) {
   // Achievements.
   const ax = x + 592;
   text(g, 'Vale Honours', ax, y + 122, 20, COLOURS.gold, 'left', true);
-  // Twenty honours share the column the fourteen used to fill.
+  // Twenty-two honours share the column the fourteen used to fill.
   const honourStep = Math.min(32.5, 452 / ACHIEVEMENTS.length);
   ACHIEVEMENTS.forEach((a, i) => {
     const cy = y + 138 + i * honourStep;
     const done = state.achievements.includes(a.id);
-    // With twenty honours the rows are ~23px tall, so the name and its
+    // With twenty-two honours the rows are ~21px tall, so the name and its
     // detail shrink a notch to keep clear air between entries.
     const tight = honourStep < 28;
     text(g, done ? '✅' : a.icon, ax + 14, cy, tight ? 13.5 : 15.5, COLOURS.paper, 'center');
@@ -882,8 +909,15 @@ export function drawJournal(g, state, width, height) {
     text(g, detail, ax + 40, cy + (tight ? 8.5 : 12), detailSize,
       'rgba(255,246,227,0.75)', 'left');
   });
-  text(g, '🐱 Miso sniffs out 💰 treasure · 📌 commissions · 🔨 workshop upgrades · 🏁 cart trial · 🏆 derby · B / Esc',
-    w / 2, y + h - 24, 15, 'rgba(255,246,227,0.85)', 'center');
+  // Footer fits the panel like the stats line above it: measured with the
+  // emoji allowance and shrunk to the panel width, never spilling past
+  // its edges at a fixed size.
+  const journalFooter = '🐱 Miso sniffs out 💰 treasure · 📌 commissions · 🔨 workshop · 🌻 garden (E plant · R seed) · 🏁 trial · 🏆 derby · B / Esc';
+  let footerSize = 15;
+  const footerW = measuredWidth(g, journalFooter, footerSize);
+  if (footerW > w - 48) footerSize = Math.max(11.5, footerSize * (w - 48) / footerW);
+  text(g, journalFooter, w / 2, y + h - 24, footerSize,
+    'rgba(255,246,227,0.85)', 'center');
   g.restore();
 }
 
@@ -937,7 +971,7 @@ export function drawTitle(g, width, height, hasSave, mouse, time) {
   // Feature chips: the whole game's contents at a glance, before Begin.
   const chips = ['📜 6 quest chapters', '🎈 balloon + 12 sky rings', '🎣 8 fish to journal',
     '🐱 Miso + 10 treasures', '🏁 cart time trial', '📌 commissions + 🎆 fireworks',
-    '🏆 fishing derby', '🔨 lantern workshop'];
+    '🏆 fishing derby', '🔨 lantern workshop', '🌻 keeper’s garden'];
   g.font = `bold 15px ${FONT}`;
   const chipWs = chips.map((c) => g.measureText(c).width + 30);
   const chipsTotal = chipWs.reduce((a, b) => a + b, 0) + (chips.length - 1) * 10;
@@ -993,6 +1027,7 @@ export function drawHelp(g, width, height, mouse) {
     ['E at the 📌 notice board', 'Take a village commission — finish all 6 for 🎆 fireworks'],
     ['E at the 🏆 derby board', '90-second fishing derby vs Pip, June & Rosa — rain pays ×1.5'],
     ['E at the 🔨 workshop', 'Spend coins on 6 permanent upgrades + a festival tonic (keys 1–7)'],
+    ['E at a 🌻 garden bed', 'Plant, water, harvest when ripe — R cycles 🍓 🎃 🍈; rain waters'],
     ['F', 'Get in / out of the lantern cart or the firefly boat'],
     ['G', 'Ride / land the 🎈 festival balloon — thread the ⭕ sky rings'],
     ['W S + A D in a vehicle', 'Drive and steer; roads are faster than grass'],
@@ -1000,12 +1035,12 @@ export function drawHelp(g, width, height, mouse) {
     ['Q', 'Fish at a 🎣 bank: cast, wait for the !, press Q to reel'],
     ['C', 'Cook a fish at a 🔥 campfire — heals, quickens paws'],
     ['B', 'Keeper’s journal: fish codex and vale honours'],
-    ['M', 'Full valley map: landmarks, 🎣 banks, 🔥 fires, 🎈, ⭕, ? treasure, 🏁, 📌, 🏆, 🔨'],
+    ['M', 'Full valley map: landmarks, 🎣 banks, 🔥 fires, 🎈, ⭕, ? treasure, 🏁, 📌, 🏆, 🔨, 🌻'],
     ['P / Esc', 'Pause (Esc calls off a trial or derby)        H  this help        N  mute'],
     ['Mouse', 'Menus and dialogue'],
   ];
   rows.forEach(([key, what], i) => {
-    const y = 84 + i * 23;
+    const y = 80 + i * 22;
     // Both columns fit with the emoji safety allowance and a margin inside
     // the 840-wide panel (the M row's emoji line used to run past its edge).
     let keySize = 16.5;

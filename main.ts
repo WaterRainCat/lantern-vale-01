@@ -7,7 +7,7 @@
 // sky rings to thread), with a six-chapter quest, a road network with a gold route, a
 // minimap and full map, villagers, wisps and a day-night cycle, plus fishing at six banks
 // (eight species, dusk and night rarities, rain that quickens bites and raises
-// rare fish), campfire cooking, a keeper's journal of fish and twenty
+// rare fish), campfire cooking, a keeper's journal of fish and twenty-two
 // honours, a first-steps checklist for new keepers, Miso the companion cat
 // sniffing out ten buried treasure caches, a lantern-cart time trial, six
 // notice-board commissions whose hand-ins end in fireworks, the
@@ -16,7 +16,10 @@
 // Rosa, and medal scores chalked on the board — and the Lantern Workshop
 // bench in the village, where the coins every system pays out buy six
 // permanent upgrades (boots, lantern, golden hook, satchel, cart gears,
-// balloon silk) and a repeatable festival tonic.
+// balloon silk) and a repeatable festival tonic, plus the Keeper's Garden
+// south-west of the plaza: six beds of star berries, moon pumpkins and
+// festival melons to plant (R cycles seed), water and harvest — rain waters
+// every bed and grows them fastest, and a ripe crop calls out on the tracker.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:

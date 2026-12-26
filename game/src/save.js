@@ -23,6 +23,9 @@ export function saveGame(state) {
       derbyBest: state.derbyBest, derbiesPlayed: state.derbiesPlayed,
       derbyWins: state.derbyWins, derbyMedals: state.derbyMedals,
       crafts: state.crafts, tonicsDrunk: state.tonicsDrunk,
+      gardenPlots: state.gardenPlots, gardenSeed: state.gardenSeed,
+      cropsPlanted: state.cropsPlanted, cropsHarvested: state.cropsHarvested,
+      cropKinds: state.cropKinds,
     }));
   } catch { /* storage unavailable: the journey simply is not kept */ }
 }

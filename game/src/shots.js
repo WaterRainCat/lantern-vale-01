@@ -1,6 +1,7 @@
 // Screenshot scenes behind ?shot=cover|drive|map|night. Each one puts the real
 // game into a moment a player genuinely reaches — golden hour at the Lantern
-// Workshop bench, craft panel open with two upgrades already made, racing the
+// Workshop bench with the Keeper's Garden ripe in the lower-left, two
+// upgrades already made, racing the
 // lantern-strung lake bridge at dusk under early fireworks, reading the
 // valley map, and a rainy-night fishing derby off the harbour dock, live
 // leaderboard and all, under a lit shrine and a firework burst — so the
@@ -41,12 +42,33 @@ export function stageShot(name, state) {
   // One workshop upgrade already crafted, so the bench lanterns, journal
   // stats and tracker line all agree the keeper has been spending coins.
   state.crafts = ['boots']; state.tonicsDrunk = 1;
+  // The Keeper's Garden mid-season: a ripe pumpkin and berries glowing,
+  // a watered melon leafing out, a sprout, an empty bed waiting for seed.
+  state.gardenPlots = [
+    { crop: 'pumpkin', growth: 1, watered: true, notified: true },
+    { crop: 'melon', growth: 0.62, watered: true, notified: false },
+    { crop: 'berry', growth: 0.22, watered: false, notified: false },
+    { crop: 'berry', growth: 1, watered: true, notified: true },
+    { crop: null, growth: 0, watered: false, notified: false },
+    { crop: 'pumpkin', growth: 0.84, watered: true, notified: false },
+  ];
+  state.gardenSeed = 1; state.cropsPlanted = 11; state.cropsHarvested = 7;
+  state.cropKinds = ['berry', 'pumpkin', 'melon'];
   state.skyRings = ['ring-village', 'ring-pinewood', 'ring-northwood'];
   state.flights = 2; state.hasCast = true; state.seenMap = true;
   state.guideTimer = 0; state.guideRewarded = true;
   state.discovered = ['village', 'pinewood', 'lighthouse', 'windmill', 'sakura', 'harbour'];
   const villager = (id) => state.villagers.find((v) => v.id === id);
-  if (name === 'journal' || name === 'help' || name === 'title') {
+  if (name === 'garden') {
+    // QA scene: the keeper standing in the garden's north half, on the
+    // north row of beds — beds and fence are ground, so she must draw
+    // over the soil, with only the sign and sunflowers sorting as props.
+    state.chapter = 4; state.shrinesLit = [];
+    state.player.x = 500; state.player.y = 1846; state.player.facing = 1;
+    state.miso.x = 428; state.miso.y = 1896; state.miso.facing = 1;
+    state.dayPhase = 0.46; state.weather = 'clear'; state.zoom = 0.95;
+    state.camX = 500; state.camY = 1900;
+  } else if (name === 'journal' || name === 'help' || name === 'title') {
     // QA scenes for the panels (not part of the submitted screenshot set).
     state.chapter = 4; state.shrinesLit = ['sakura'];
     state.player.x = 828; state.player.y = 1688;
@@ -156,10 +178,11 @@ export function stageShot(name, state) {
     const miller = villager('miller'); miller.x = 1180; miller.y = 2180;
     state.dayPhase = 0.46; state.weather = 'petals';
     state.banner = { icon: '🔨', title: 'LANTERN VALE',
-      sub: '🔨 Workshop · 🐱 Miso · 🏆 derby', life: 999 };
+      sub: '🔨 Workshop · 🌻 garden ripe · 🐱 Miso · 🏆 derby', life: 999 };
     // The bench sits low-centre; the plaza, great lantern and notice board
-    // fill the frame above it.
-    state.camX = 800; state.camY = 1620;
+    // fill the frame above it. camY sits far enough south that both rows
+    // of garden beds (south row bottom ≈1982) clear the bottom HUD.
+    state.camX = 800; state.camY = 1752;
   }
   // Villagers hold their staged spots instead of wandering mid-screenshot.
   for (const v of state.villagers) {
